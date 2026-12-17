@@ -97,7 +97,12 @@ struct PeopleSection: View {
         let profiles = (try? modelContext.fetch(FetchDescriptor<StoredBodyProfile>())) ?? []
         profiles.filter { $0.personID == id }.forEach(modelContext.delete)
         modelContext.delete(person)
-        try? modelContext.save()
+        do {
+            try modelContext.save()
+            AppContainer.clearBodyDefaults(personID: id)
+        } catch {
+            modelContext.rollback()
+        }
     }
 }
 

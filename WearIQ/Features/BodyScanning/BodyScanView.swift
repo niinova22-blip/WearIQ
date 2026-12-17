@@ -43,6 +43,13 @@ struct BodyScanView: View {
             .accessibilityHidden(true)
             VStack {
                 header
+                if let message = model.qualityHint {
+                    Label(message, systemImage: "camera.metering.center.weighted")
+                        .font(.headline)
+                        .padding()
+                        .foregroundStyle(.white)
+                        .background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 16))
+                }
                 Spacer()
                 overlay
             }
@@ -74,7 +81,6 @@ struct BodyScanView: View {
         }
         .sensoryFeedback(.success, trigger: model.pose)
         .sensoryFeedback(.impact(weight: .medium), trigger: model.turn.captured.count)
-        .sensoryFeedback(.success, trigger: model.turn.measured.count)
     }
 
     // Text on this screen is read from 2–3 m away, so it is much larger than usual.
@@ -84,12 +90,12 @@ struct BodyScanView: View {
     private func followUpCard(_ shot: FollowUpShot) -> some View {
         let ready = model.turn.fit == .ok
         return VStack(spacing: Theme.Spacing.m) {
-            Image(systemName: ready ? "camera.fill" : "arrow.turn.up.right")
+            Image(systemName: ready ? "camera.fill" : (shot.station == 7 ? "arrow.turn.up.left" : "figure.arms.open"))
                 .font(.system(size: 96, weight: .heavy))
                 .foregroundStyle(ready ? Color.green : .white)
                 .symbolEffect(.pulse, isActive: !ready)
                 .contentTransition(.symbolEffect(.replace))
-            Text(ready ? String(localized: "Hold still…") : String(localized: "Quarter turn to your right"))
+            Text(ready ? String(localized: "Hold still…") : StationGuide.title(shot.station))
                 .font(.system(size: 36, weight: .heavy, design: .rounded))
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
@@ -97,7 +103,8 @@ struct BodyScanView: View {
             Text(shot.level.followUpTitle)
                 .font(.system(size: 22, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white.opacity(0.8))
-            Label("Left side to the phone, arms out", systemImage: "figure.arms.open")
+            Text(shot.direction)
+                .multilineTextAlignment(.center)
                 .font(.system(size: 18, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white.opacity(0.85))
         }
@@ -152,44 +159,8 @@ struct BodyScanView: View {
                 .accessibilityLabel(Text("Taking photo in \(n)"))
         case .turning where !model.turn.clothing.isEmpty:
             clothingCard(model.turn.clothing)
-        case .turning:
-            let station = min(model.turn.station, StationScan.stationCount - 1)
-            VStack(spacing: Theme.Spacing.m) {
-                HStack(spacing: Theme.Spacing.l) {
-                    StationDial(station: station, captured: model.turn.captured, holding: model.turn.holding,
-                                capturing: model.turn.capturing)
-                        .frame(width: 130, height: 130)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Turning: \(Int((Double(model.turn.captured.count) / Double(StationScan.stationCount) * 100).rounded()))%")
-                            .font(.system(size: 20, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.75))
-                            .monospacedDigit()
-                        Text(model.turn.retaking ? String(localized: "Second look") : StationGuide.title(station))
-                            .font(.system(size: 38, weight: .heavy, design: .rounded))
-                            .foregroundStyle(.white)
-                            .minimumScaleFactor(0.6)
-                            .lineLimit(1)
-                        fitLabel(model.turn.fit)
-                            .font(.system(size: 22, weight: .bold, design: .rounded))
-                            .contentTransition(.opacity)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                HStack(spacing: Theme.Spacing.s) {
-                    ForEach([BodyLevel.chest, .waist, .hip], id: \.self) { level in
-                        regionChip(level, done: model.turn.measured.contains(level))
-                    }
-                }
-                // The one posture that lets chest, waist and hips all be measured.
-                Label("Arms straight out", systemImage: "figure.arms.open")
-                    .font(.system(size: 18, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.85))
-            }
-            .padding(Theme.Spacing.l)
-            .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-            .animation(.easeInOut(duration: 0.25), value: model.turn)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(Text("Step \(station + 1) of \(StationScan.stationCount): \(StationGuide.instruction(station))"))
+        case let .turning(progress):
+            turnCard(progress)
         case let .followUp(shot):
             followUpCard(shot)
         case .analyzing:
@@ -206,8 +177,14 @@ struct BodyScanView: View {
                 Label("Scan didn't work", systemImage: "exclamationmark.triangle.fill")
                     .font(.headline)
                 Text(message).font(.subheadline)
-                Button("Try again") { model.retry(); Task { await model.start() } }
-                    .buttonStyle(.primary)
+                if model.pendingShot != nil {
+                    Button("Retry this angle") { model.retryAngle() }
+                        .buttonStyle(.primary)
+                    Button("Restart scan") { model.retry(); Task { await model.start() } }
+                } else {
+                    Button("Try again") { model.retry(); Task { await model.start() } }
+                        .buttonStyle(.primary)
+                }
                 if let partial = model.partialResult {
                     Button("Keep what was measured") { onFinished(partial) }
                         .frame(maxWidth: .infinity)
@@ -273,44 +250,61 @@ struct BodyScanView: View {
     }
 
     @ViewBuilder
-    private func fitLabel(_ fit: StopFit?) -> some View {
-        switch fit {
-        case .ok where model.turn.capturing:
-            Label("Measuring…", systemImage: "camera.aperture").foregroundStyle(.green)
-        case .ok:
-            Label("Hold still…", systemImage: "pause.circle.fill").foregroundStyle(.green)
-        case .handsOutOfFrame:
-            Label("Step back: hands cut off", systemImage: "arrow.down.to.line").foregroundStyle(.orange)
-        case .turnFurther:
-            Label("A little further", systemImage: "arrow.clockwise").foregroundStyle(.yellow)
-        case .turnBack:
-            Label("Turn back counter-clockwise", systemImage: "arrow.counterclockwise").foregroundStyle(.orange)
-        case .openArms:
-            Label("Raise your arms", systemImage: "figure.arms.open").foregroundStyle(.orange)
-        case .stepBack:
-            Label("Step back", systemImage: "arrow.down.to.line").foregroundStyle(.orange)
-        case .comeCloser:
-            Label("Come closer", systemImage: "arrow.up.to.line").foregroundStyle(.orange)
-        case .moveToCentre:
-            Label("Move to the middle", systemImage: "arrow.left.and.right").foregroundStyle(.orange)
-        case nil:
-            Label("Turn 45° and stop", systemImage: "arrow.clockwise").foregroundStyle(.yellow)
+    /// During the continuous recording, stopping would invalidate the turn.
+    private func turnCard(_ progress: Double) -> some View {
+        let moving = model.turn.recording
+        let message = turnInstruction
+        return VStack(spacing: 12) {
+            HStack(spacing: 16) {
+                ZStack {
+                    Circle().stroke(.white.opacity(0.2), lineWidth: 7)
+                    Circle().trim(from: 0, to: moving ? progress : 0)
+                        .stroke(.mint, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .animation(.linear(duration: 0.15), value: progress)
+                    if moving {
+                        Text(progress, format: .percent.precision(.fractionLength(0)))
+                            .font(.title2.bold()).monospacedDigit()
+                    } else if let n = model.turn.countdown {
+                        Text("\(n)").font(.system(size: 48, weight: .heavy, design: .rounded))
+                            .contentTransition(.numericText())
+                    } else {
+                        Image(systemName: "figure.arms.open").font(.largeTitle)
+                    }
+                }
+                .frame(width: 84, height: 84)
+                Text(message)
+                    .font(.system(size: 30, weight: .heavy, design: .rounded))
+                    .minimumScaleFactor(0.65)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if moving {
+                Label("One full turn in 10 seconds", systemImage: "arrow.clockwise")
+                    .font(.headline).foregroundStyle(.mint)
+            } else if model.turn.countdown == nil {
+                Text("The countdown starts when both hands are in view.")
+                    .font(.headline).foregroundStyle(.white.opacity(0.85))
+            }
         }
+        .multilineTextAlignment(.leading)
+        .foregroundStyle(.white)
+        .padding(Theme.Spacing.m)
+        .background(.black.opacity(0.76), in: RoundedRectangle(cornerRadius: 24))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("continuousTurn")
     }
 
-    private func regionChip(_ level: BodyLevel, done: Bool) -> some View {
-        Label {
-            Text(level.title)
-        } icon: {
-            Image(systemName: done ? "checkmark.circle.fill" : "circle.dotted")
-                .contentTransition(.symbolEffect(.replace))
+    private var turnInstruction: String {
+        switch model.turn.fit {
+        case .handsOutOfFrame: return String(localized: "Step back: hands cut off")
+        case .stepBack: return String(localized: "Step back")
+        case .openArms: return String(localized: "Raise your arms")
+        case nil where model.turn.recording: return String(localized: "Step back into the frame.")
+        default: break
         }
-        .font(.system(size: 20, weight: .bold, design: .rounded))
-        .foregroundStyle(done ? Color.black : .white)
-        .padding(.vertical, 8)
-        .padding(.horizontal, 12)
-        .background(done ? Color.green : .white.opacity(0.18), in: Capsule())
-        .animation(.spring(duration: 0.35), value: done)
+        if model.turn.recording { return String(localized: "Keep turning slowly to your right.") }
+        if model.turn.countdown != nil { return String(localized: "Hold still…") }
+        return String(localized: "Face the phone with arms out")
     }
 
     private func instructionCard(_ text: String, symbol: String, tint: Color) -> some View {
@@ -409,49 +403,40 @@ private struct TurnGuideOverlay: View {
                 TargetFigure(pose: .armsOut(station: min(state.station, StationScan.stationCount - 1)),
                              matched: matched, rect: rect)
                 if let reading = state.reading {
-                    LevelLines(reading: reading, measured: state.measured, rect: rect)
+                    LevelLines(reading: reading, rect: rect)
                     LiveOutline(outline: reading.outline, rect: rect, tint: matched ? .silhouetteMatched : .silhouette)
                 }
-                // A soft flash while the stop's stills are taken.
-                Rectangle()
-                    .fill(.white)
-                    .opacity(state.capturing ? 0.12 : 0)
-                    .animation(.easeOut(duration: 0.25), value: state.capturing)
             }
         }
     }
 }
 
 /// Where chest, waist and hips are measured on the live outline: a short line across
-/// each, a little wider than the body, green once that level has been measured from
-/// enough sides.
+/// each, a little wider than the body. Final coverage is checked after the turn.
 private struct LevelLines: View {
     let reading: FrameReading
-    let measured: Set<BodyLevel>
     let rect: CGRect
 
     var body: some View {
         ZStack {
             ForEach([BodyLevel.chest, .waist, .hip], id: \.self) { level in
                 if let l = reading.levels[level] {
-                    let done = measured.contains(level)
                     let pad = (l.right - l.left) * 0.18
                     Path { p in
                         p.move(to: point(l.left - pad, l.y, in: rect))
                         p.addLine(to: point(l.right + pad, l.y, in: rect))
                     }
-                    .stroke(done ? Color.green : .white.opacity(0.7),
-                            style: StrokeStyle(lineWidth: done ? 3 : 2, lineCap: .round, dash: done ? [] : [5, 5]))
+                    .stroke(Color.white.opacity(0.7),
+                            style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [5, 5]))
                     Text(level.title)
                         .font(.system(size: 13, weight: .bold, design: .rounded))
-                        .foregroundStyle(done ? Color.green : .white.opacity(0.85))
+                        .foregroundStyle(Color.white.opacity(0.85))
                         .shadow(color: .black.opacity(0.8), radius: 3)
                         .position(point(l.right + pad, l.y, in: rect))
                         .offset(x: 30)
                 }
             }
         }
-        .animation(.easeInOut(duration: 0.3), value: measured)
     }
 }
 
@@ -648,64 +633,6 @@ private struct TargetFigure: View {
             .union(Path(ellipseIn: CGRect(x: b.x - endWidth / 2, y: b.y - endWidth / 2, width: endWidth, height: endWidth)))
     }
 }
-
-/// Top view of the turn as the user sees it: the phone ahead (top), the user in the
-/// middle, eight stops around; turning right goes clockwise. The arrow shows which way
-/// the user's chest should point at the current stop.
-private struct StationDial: View {
-    let station: Int
-    let captured: Set<Int>
-    let holding: Bool
-    var capturing = false
-
-    var body: some View {
-        GeometryReader { proxy in
-            let size = min(proxy.size.width, proxy.size.height)
-            let radius = size / 2 - 8
-            ZStack {
-                ForEach(0..<StationScan.stationCount, id: \.self) { i in
-                    let count = Double(StationScan.stationCount)
-                    Circle()
-                        .trim(from: (Double(i) - 0.5 + 0.08) / count, to: (Double(i) + 0.5 - 0.08) / count)
-                        .stroke(color(i), style: StrokeStyle(lineWidth: 9, lineCap: .round))
-                        // trim starts at 3 o'clock; stop 0 sits at 12 o'clock, towards the phone.
-                        .rotationEffect(.degrees(-90))
-                        .frame(width: radius * 2, height: radius * 2)
-                }
-                // The arm turns clockwise 45° per stop, like the user.
-                Image(systemName: "arrow.up")
-                    .font(.system(size: size * 0.26, weight: .heavy))
-                    .foregroundStyle(capturing ? .green : .white)
-                    .rotationEffect(.degrees(Double(station) * 45))
-                    .animation(.spring(duration: 0.5), value: station)
-                Text("45°")
-                    .font(.system(size: size * 0.11, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.7))
-                    .offset(y: size * 0.24)
-                if holding || capturing {
-                    Circle()
-                        .trim(from: 0, to: capturing ? 1 : 0.6)
-                        .stroke(Color.green, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                        .frame(width: radius * 1.45, height: radius * 1.45)
-                        .animation(.easeInOut(duration: 0.5), value: capturing)
-                }
-                Image(systemName: "iphone")
-                    .font(.system(size: size * 0.13, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.8))
-                    .offset(y: -(size / 2 + 6))
-            }
-            .frame(width: proxy.size.width, height: proxy.size.height)
-        }
-    }
-
-    private func color(_ i: Int) -> Color {
-        if captured.contains(i) { return .green }
-        if i == station { return holding ? .green.opacity(0.7) : .yellow }
-        return .white.opacity(0.25)
-    }
-}
-
 
 private extension Color {
     /// Soft tints for the live silhouette: a pale blue while positioning, mint once it fits.

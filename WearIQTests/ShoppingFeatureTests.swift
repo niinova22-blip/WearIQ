@@ -50,13 +50,15 @@ import WearIQCore
     @Test func tapeCalibrationLearnsAndIsLimited() {
         UserDefaults.standard.removeObject(forKey: "tapeCalibration")
         defer { UserDefaults.standard.removeObject(forKey: "tapeCalibration") }
-        #expect(TapeCalibration.factor(.waist) == 1)
-        TapeCalibration.record(.waist, scanned: 90, tape: 84)
-        let f = TapeCalibration.factor(.waist)
+        let calibration = TapeCalibration(personID: nil)
+        #expect(calibration.factor(.waist) == 1)
+        calibration.record(.waist, scanned: 90, tape: 84)
+        let f = calibration.factor(.waist)
+        #expect(TapeCalibration(personID: UUID()).factor(.waist) == 1)
         // One tape value moves the scan half-way: 84/90 → about 0.967.
         #expect(abs(f - (1 + (84.0 / 90 - 1) / 2)) < 0.001)
         // A completely different number isn't a correction.
-        TapeCalibration.record(.chest, scanned: 95, tape: 40)
-        #expect(TapeCalibration.factor(.chest) == 1)
+        calibration.record(.chest, scanned: 95, tape: 40)
+        #expect(calibration.factor(.chest) == 1)
     }
 }

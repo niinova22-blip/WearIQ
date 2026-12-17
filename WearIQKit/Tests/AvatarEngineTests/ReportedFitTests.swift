@@ -80,5 +80,18 @@ import WearIQCore
         let r = FitEngine().analyze(body: man, garment: spec).sizes[0].regions.first { $0.region == .chest }
         #expect(r?.verdict == .slightlyTight)
         #expect(r?.byCutOnly == true)
+        let judged = AvatarFitMapper.judged([r].compactMap { $0 }, trousers: false)
+        #expect(judged.zones[.chest] == .fits)
+        #expect(judged.tensions[.chest] == .comfortable)
+    }
+
+    @Test func dressUsesItsOwnHipVerdict() {
+        let waist = RegionFit(region: .waist, verdict: .ideal, severity: .good, estimatedOffsetCm: nil,
+                              probabilityIdeal: nil, confidence: .high, missing: nil)
+        let hip = RegionFit(region: .hip, verdict: .tight, severity: .major, estimatedOffsetCm: nil,
+                            probabilityIdeal: nil, confidence: .high, missing: nil)
+        let judged = AvatarFitMapper.judged([waist, hip], trousers: false)
+        #expect(judged.zones[.hip] == .tight)
+        #expect(judged.zones[.waist] == .fits)
     }
 }

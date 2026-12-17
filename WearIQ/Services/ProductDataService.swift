@@ -71,15 +71,18 @@ struct ProductDataService: ProductDataServicing {
 
         // Many stores render sizes and charts with JavaScript, or answer plain HTTP
         // clients with a browser check. Load those like Safari does.
+        try Task.checkCancellation()
         if info.map(Self.lacksSizeData) ?? true {
             let page = await WebPageLoader.load(url) { page in
                 let info = parser.parse(html: page.html, pageURL: page.url)
-                if !info.sizeChartSections.isEmpty || !info.sizeChartImageURLs.isEmpty { return true }
+                if !Self.lacksSizeData(info) { return true }
+                if !info.sizeChartImageURLs.isEmpty, page.elapsed >= 3 { return true }
                 // Zara and the other Inditex stores: the guide is one request away.
                 if !info.isEmpty, InditexSizeGuide.url(html: page.html, pageURL: page.url) != nil { return true }
                 // Product found but no size guide button after a few seconds: nothing more will come.
                 return !info.isEmpty && page.sizeGuideControls == 0 && page.elapsed > 8
             }
+            try Task.checkCancellation()
             if let page {
                 var rendered = parser.parse(html: page.html, pageURL: page.url)
                 let shown = SizeOptions.labels(from: page.sizeGroups, category: rendered.category ?? info?.category)
@@ -92,7 +95,9 @@ struct ProductDataService: ProductDataServicing {
                                                              category: rendered.category ?? info?.category)
                 }
                 if rendered.material == nil { rendered.material = FabricAdvice.compositionText(in: page.text) }
-                if !rendered.isEmpty { info = info.map { Self.merge($0, rendered) } ?? rendered }
+                if let direct = info {
+                    info = Self.merge(direct, rendered)
+                } else if !rendered.isEmpty { info = rendered }
                 renderedPage = page
             }
         }
@@ -163,7 +168,11 @@ struct ProductDataService: ProductDataServicing {
 
     /// No size chart yet: the rendered page may have one behind a button.
     static func lacksSizeData(_ info: ProductInfo) -> Bool {
-        info.isEmpty || (info.sizeChartSections.isEmpty && info.sizeChartImageURLs.isEmpty)
+        guard !info.isEmpty, let category = info.category else { return true }
+        let key: GarmentDimension = category.isBottom ? .waist : .chest
+        return !info.sizeChartSections.contains { section in
+            section.chart.sizes.contains { $0.values[key] != nil }
+        }
     }
 
     /// Fills what the plain fetch missed from the rendered page.
@@ -176,22 +185,29 @@ struct ProductDataService: ProductDataServicing {
         m.sku = a.sku ?? b.sku
         m.categoryText = a.categoryText ?? b.categoryText
         m.material = a.material ?? b.material
-        if m.stretch == nil { m.stretch = m.material.flatMap(GarmentClassifier.stretch(fromComposition:)) }
+        m.measurementText = a.measurementText ?? b.measurementText
+        if a.price == nil {
+            m.price = b.price
+            m.currency = b.currency
+        } else if a.currency == nil && a.price == b.price {
+            m.currency = b.currency
+        }
         // The better-sourced size list wins: the rendered page's visible size buttons
         // over sizes found loose in the plain page's script data (a carousel's).
         if a.availableSizes.isEmpty || (b.sizeSource.map { bs in a.sizeSource.map { bs < $0 } ?? true } ?? false
                                         && !b.availableSizes.isEmpty) {
             m.availableSizes = b.availableSizes
             m.sizeSource = b.sizeSource
-            m.sizeStock = a.sizeStock.isEmpty ? b.sizeStock : a.sizeStock
         }
+        let labels = Set(m.availableSizes)
+        m.sizeStock = a.sizeStock.merging(b.sizeStock) { _, latest in latest }.filter { labels.contains($0.key) }
         if m.variantIDs.isEmpty { m.variantIDs = b.variantIDs }
-        if a.sizeChartImageURLs.isEmpty { m.sizeChartImageURLs = b.sizeChartImageURLs }
-        if a.sizeChartSections.isEmpty { m.sizeChartSections = b.sizeChartSections }
+        for image in b.sizeChartImageURLs where !m.sizeChartImageURLs.contains(image) { m.sizeChartImageURLs.append(image) }
+        for table in b.sizeChartSections where !m.sizeChartSections.contains(table) { m.sizeChartSections.append(table) }
         m.category = a.category ?? b.category
         m.fitStyle = a.fitStyle ?? b.fitStyle
         m.legCut = a.legCut ?? b.legCut
-        m.stretch = a.stretch ?? b.stretch
+        m.stretch = a.stretch ?? m.material.flatMap(GarmentClassifier.stretch(fromComposition:)) ?? b.stretch
         m.audience = a.audience ?? b.audience
         m.modelFit = a.modelFit ?? b.modelFit
         return m
@@ -216,24 +232,28 @@ struct ProductDataService: ProductDataServicing {
     /// Tries the linked chart images in page order; a chart that can't be read is not an
     /// error, the user can still add one by hand.
     private func readChart(_ info: ProductInfo) async -> SizeChartScan? {
-        if !info.sizeChartSections.isEmpty {
-            return SizeChartScan(sections: info.sizeChartSections,
-                                 chosen: SizeTableReader.best(info.sizeChartSections, fit: info.fitStyle,
-                                                              category: info.category, audience: info.audience))
+        var sections = info.sizeChartSections
+        func best() -> SizeChartScan? {
+            guard !sections.isEmpty else { return nil }
+            return SizeChartScan(sections: sections, chosen: SizeTableReader.best(sections, fit: info.fitStyle,
+                                     category: info.category, audience: info.audience))
         }
-        for imageURL in info.sizeChartImageURLs.prefix(2) {
+        if !Self.lacksSizeData(info) { return best() }
+        for imageURL in info.sizeChartImageURLs.prefix(4) {
+            guard !Task.isCancelled else { return nil }
             var request = URLRequest(url: imageURL, timeoutInterval: 15)
             request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
             guard let (data, response) = try? await session.data(for: request),
                   (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true,
                   data.count <= Self.maxChartBytes,
                   let image = UIImage(data: data),
-                  var scan = try? await chartReader.readSections(from: image, fit: info.fitStyle) else { continue }
-            // An image with tables for several garments: the one for this garment.
-            if let better = SizeTableReader.best(scan.sections, fit: info.fitStyle, category: info.category,
-                                                 audience: info.audience) { scan.chosen = better }
-            return scan
+                  let scan = try? await chartReader.readSections(from: image, fit: info.fitStyle) else { continue }
+            for table in scan.sections where !sections.contains(table) { sections.append(table) }
+            if let category = info.category {
+                let key: GarmentDimension = category.isBottom ? .waist : .chest
+                if best()?.chosen?.chart.sizes.contains(where: { $0.values[key] != nil }) == true { break }
+            }
         }
-        return nil
+        return best()
     }
 }

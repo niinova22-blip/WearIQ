@@ -41,7 +41,12 @@ public struct StationScan: Sendable {
 
     public mutating func record(_ levelWidths: [BodyLevel: Double], at station: Int, profile: StopProfile? = nil) {
         guard (0..<Self.stationCount).contains(station) else { return }
-        widths[station] = levelWidths
+        widths[station] = levelWidths.filter { $0.value.isFinite && $0.value > 0 }
+        guard !widths[station].isEmpty else {
+            captured.remove(station)
+            profiles[station] = nil
+            return
+        }
         captured.insert(station)
         if let profile { profiles[station] = profile } else { profiles[station] = nil }
     }
@@ -92,19 +97,69 @@ public struct StationScan: Sendable {
             result[level] = MeasuredValue(cm: girth, uncertaintyCm: (hasStill(level) ? 0.022 : 0.03) * girth, source: .scan)
         }
         for (level, value) in everyFrame where levels.contains(level) {
-            // A wildly different value means the frames' angles went wrong; keep the stops'.
-            if let stops = result[level], abs(value.cm - stops.cm) > 0.06 * stops.cm { continue }
+            guard value.cm.isFinite, value.cm > 0, value.uncertaintyCm.isFinite, value.uncertaintyCm > 0 else { continue }
+            if var stops = result[level], abs(value.cm - stops.cm) > 0.06 * stops.cm {
+                stops.uncertaintyCm = max(stops.uncertaintyCm, abs(value.cm - stops.cm) / 2)
+                result[level] = stops
+                continue
+            }
             // With a still at a stop, the stops are known better: both together, each by
             // how sure it is.
             if let stops = result[level], hasStill(level) {
                 let a = 1 / (value.uncertaintyCm * value.uncertaintyCm), b = 1 / (stops.uncertaintyCm * stops.uncertaintyCm)
-                result[level] = MeasuredValue(cm: (value.cm * a + stops.cm * b) / (a + b), uncertaintyCm: (1 / (a + b)).squareRoot(),
-                                              source: .scan)
+                let mean = (value.cm * a + stops.cm * b) / (a + b)
+                // Both use the same mask and stature. Preserve the filmed turn's 2% common floor.
+                let sigma = max(0.02 * mean, (1 / (a + b)).squareRoot(), abs(value.cm - stops.cm) / 2)
+                result[level] = MeasuredValue(cm: mean, uncertaintyCm: sigma, source: .scan)
             } else {
                 result[level] = value
             }
         }
         return result
+    }
+
+    /// A large opposite-view conflict requires a third observation. Ask for the
+    /// equivalent view nearest the front, so the user can see the instructions.
+    public var requiredRetake: FollowUpShot? {
+        var threshold = 0.14
+        var shot: FollowUpShot?
+        for i in 0..<4 {
+            for level in levels {
+                guard let a = width(level, at: i), let b = width(level, at: i + 4) else { continue }
+                let gap = 2 * abs(a - b) / (a + b)
+                if gap > threshold {
+                    threshold = gap
+                    shot = FollowUpShot(level: level, station: i == 3 ? 7 : i)
+                }
+            }
+        }
+        return shot
+    }
+
+    /// Confirm the requested level against the stationary video and, when
+    /// available, at least one of the two original views. Never overwrite the
+    /// other levels with an unsolicited reading.
+    public mutating func confirm(_ shot: FollowUpShot, still: FrameReading,
+                                 live: [BodyLevel: Double], spanReference: Double) -> Bool {
+        let i = shot.station, level = shot.level
+        guard (0..<8).contains(i), shot.accepts(still, spanReference: spanReference),
+              let w = still.levels[level]?.widthCm, let median = live[level],
+              w.isFinite, w > 0, median.isFinite, median > 0,
+              abs(w - median) <= 0.05 * median else { return false }
+        let pair = [i, (i + 4) % 8]
+        let initial = pair.compactMap { usableWidth(level, at: $0) }
+        guard initial.isEmpty || initial.contains(where: { abs($0 - w) <= 0.10 * w }) else { return false }
+        if requiredRetake == shot {
+            // The conflicting frames also fed the continuous fit and avatar.
+            everyFrame[level] = nil
+            for index in pair {
+                if let old = usableWidth(level, at: index), abs(old - w) > 0.10 * w {
+                    profiles[index] = nil
+                }
+            }
+        }
+        stills[i, default: [:]][level] = w
+        return true
     }
 
     /// Stops to take again: a silhouette seen from opposite sides has the same width, so

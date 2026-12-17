@@ -73,3 +73,29 @@ struct TurnRNG: RandomNumberGenerator {
         return z ^ (z >> 31)
     }
 }
+
+@Suite struct TurnPreparationTests {
+    @Test func waitsForArmsAndCountsOnlyFreshFrames() {
+        var prep = TurnPreparation()
+        for i in 0...40 {
+            #expect(prep.update(span: 0.4, time: Double(i)) == .positioning)
+        }
+        let steps = (0...17).map { prep.update(span: 1, time: 41 + Double($0) / 5) }
+        #expect(steps[1] == .positioning)
+        #expect(steps[2] == .countdown(3))
+        #expect(steps[8] == .countdown(2))
+        #expect(steps[13] == .countdown(1))
+        #expect(steps[17] == .ready(1))
+    }
+
+    @Test func shortDropoutRecoversButLongGapRearms() {
+        var prep = TurnPreparation()
+        for i in 0...14 { _ = prep.update(span: 1, time: Double(i) / 5) }
+        #expect(prep.update(span: nil, time: 3) == .positioning)
+        #expect(prep.update(span: 1, time: 3.2) == .countdown(1))
+        #expect(prep.update(span: nil, time: 3.5) == .positioning)
+        #expect(prep.update(span: 1, time: 4.5) == .positioning)
+        #expect(prep.update(span: 1, time: 4.7) == .positioning)
+        #expect(prep.update(span: 1, time: 4.9) == .countdown(3))
+    }
+}

@@ -74,11 +74,19 @@ struct FitResultView: View {
                 header
                 if let personID { PersonBadge(personID: personID) }
                 recommendationCard
+                if analysis.sizes.count > 1 { sizePicker }
+                if let selected { regionsCard(selected) }
+                if spec != nil, selectedLabel != nil {
+                    Button {
+                        showingAvatar = true
+                    } label: {
+                        Label("See it on my avatar", systemImage: "figure.stand")
+                    }
+                    .buttonStyle(.primary)
+                }
                 ReturnRiskCard(analysis: analysis, size: selectedLabel, category: category, productName: productName)
                 StyleFitCard(spec: spec, analysis: analysis)
                 BrandNoteView(brand: brand, category: category, recommended: analysis.recommendedSize?.label)
-                if analysis.sizes.count > 1 { sizePicker }
-                if let selected { regionsCard(selected) }
                 CutCard(spec: spec, analysis: analysis)
                 FabricCard(material: material, category: category, productName: productName, selected: selected)
                 ReferenceFitCard(category: category, spec: spec)
@@ -114,7 +122,7 @@ struct FitResultView: View {
         .fullScreenCover(isPresented: $showingAvatar) {
             if let spec, let label = selectedLabel {
                 AvatarFitView(analysis: analysis, spec: spec, sizeLabel: label, material: material, productName: productName,
-                              imageURL: imageURL)
+                              imageURL: imageURL, personID: personID)
             }
         }
     }
@@ -244,28 +252,41 @@ struct FitResultView: View {
     private func regionsCard(_ size: SizeFit) -> some View {
         Card {
             Text("Size \(size.label), region by region").font(.headline)
-            Text(FitExplanation.summary(for: size, recommended: analysis.recommendedSize?.label))
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.bottom, 4)
-                .contentTransition(.opacity)
+            if spec?.chartKind == .body {
+                Label("Based on the body size guide. Exact garment room is unknown.", systemImage: "info.circle")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             let shown = size.regions.filter { $0.missing != .garmentMeasurement }
             let notInChart = size.regions.filter { $0.missing == .garmentMeasurement }.map(\.region.title)
             ForEach(shown, id: \.region) { region in
-                HStack(alignment: .firstTextBaseline) {
-                    Image(systemName: region.severity.symbol)
-                        .foregroundStyle(region.severity.color)
-                        .accessibilityHidden(true)
-                    Text(region.region.title)
-                    Spacer()
-                    Text(region.detailText)
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Label(region.region.title, systemImage: region.severity.symbol)
+                            .foregroundStyle(region.severity.color)
+                        Spacer()
+                        Text(region.verdictTitle).multilineTextAlignment(.trailing)
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    Text(region.wearNote(category: category))
+                        .font(.callout).fixedSize(horizontal: false, vertical: true)
                         .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.trailing)
                 }
-                .font(.subheadline)
-                .padding(.vertical, 2)
+                .padding(.vertical, 4)
                 .accessibilityElement(children: .combine)
+            }
+            if shown.contains(where: { $0.easeInterval95Cm != nil }) {
+                DisclosureGroup("Measurement details") {
+                    ForEach(shown, id: \.region) { region in
+                        if let range = region.easeInterval95Cm {
+                            let low = String(format: "%+.0f", floor(range.lowerBound))
+                            let high = String(format: "%+.0f", ceil(range.upperBound))
+                            LabeledContent(region.region.title) {
+                                Text("Garment minus body · 95% estimate \(low) to \(high) cm")
+                            }
+                            .font(.footnote)
+                        }
+                    }
+                }
             }
             if !notInChart.isEmpty {
                 Text("The store gives no \(notInChart.joined(separator: ", ").lowercased()) measurement for this garment.")
@@ -277,14 +298,6 @@ struct FitResultView: View {
 
     private var actions: some View {
         VStack(spacing: Theme.Spacing.s) {
-            if spec != nil, selectedLabel != nil {
-                Button {
-                    showingAvatar = true
-                } label: {
-                    Label("See it on my avatar", systemImage: "figure.stand")
-                }
-                .buttonStyle(.primary)
-            }
             if let pageURL {
                 Button("Open product page") { openURL(pageURL) }
                     .buttonStyle(.primary)

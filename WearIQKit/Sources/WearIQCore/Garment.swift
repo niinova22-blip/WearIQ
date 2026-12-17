@@ -139,6 +139,11 @@ public enum SizeChartKind: String, Codable, Sendable {
 }
 
 public struct SizeEntry: Codable, Hashable, Sendable {
+    public enum Origin: String, Codable, Sendable {
+        case declaredGarment, suggestedBody, chart, flatWidth, statistical, entered
+    }
+    /// Absent in older histories. A retailer declaration is not independent verification.
+    public var origins: [GarmentDimension: Origin]?
     public var label: String
     /// Values are always normalised to centimetres, girths as full circumference.
     public var values: [GarmentDimension: MeasuredValue]

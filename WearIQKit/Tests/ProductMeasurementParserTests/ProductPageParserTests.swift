@@ -31,6 +31,44 @@ import WearIQCore
         #expect(info.productKey == "gtin:8690000000017")
     }
 
+    @Test func followsOnlyTheMainProductAcrossScripts() throws {
+        let html = """
+        <script type="application/ld+json">{"@graph":[
+          {"@type":"Product","name":"Other trousers","size":"XL"},
+          {"@type":"WebPage","mainEntity":{"@id":"#main"}},
+          {"@type":"ProductGroup","@id":"#main","name":"Gömlek","description":"Slim fit. %98 Pamuk %2 Elastan",
+           "hasVariant":{"@id":"#v"}}]}</script>
+        <script type="application/ld+json">[
+          {"@id":"#v","@type":"Product","size":{"@id":"#s"},"offers":{"@id":"#o"}},
+          {"@id":"#o","price":"439,95","priceCurrency":"TRY","availability":"InStock","itemOffered":{"@id":"#v"}},
+          {"@id":"#s","name":"S","hasMeasurement":{"@id":"#c"}},
+          {"@id":"#c","valueReference":"WearableMeasurementChestOrBust","value":101,"unitText":"cm"}]</script>
+        """
+        let info = parser.parse(html: html, pageURL: url)
+        #expect(info.name == "Gömlek")
+        #expect(info.fitStyle == .slim)
+        #expect(info.material?.contains("98") == true)
+        #expect(info.availableSizes == ["S"])
+        #expect(info.sizeStock == ["S": true])
+        #expect(info.price == 439.95)
+        #expect(info.sizeChartSections.first?.chart.sizes.first?.values[.chest]?.cm == 101)
+    }
+
+    @Test func lazyGuideImagesAndPagePrice() {
+        let html = """
+        <meta property="og:title" content="Bluz">
+        <meta property="product:price:amount" content="1.299,90">
+        <meta property="product:price:currency" content="TRY">
+        <img src="/other.jpg"><img alt="Beden Tablosu" src="/placeholder.png" data-src="/123.webp">
+        <img alt="Size Guide" srcset="/small.jpg 320w, /full.jpg 960w">
+        <img alt="Size chart" src="file:///hidden.jpg">
+        """
+        let info = parser.parse(html: html, pageURL: url)
+        #expect(info.price == 1299.90)
+        #expect(info.currency == "TRY")
+        #expect(info.sizeChartImageURLs.map(\.path) == ["/123.webp", "/full.jpg"])
+    }
+
     @Test func readsSizesFromOffers() {
         let html = """
         <script type="application/ld+json">[{"@type":"Product","name":"Relaxed Jeans","brand":"Denim",

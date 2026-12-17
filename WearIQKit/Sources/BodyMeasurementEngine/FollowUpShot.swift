@@ -24,6 +24,7 @@ public struct FollowUpShot: Equatable, Sendable {
     /// fitted, when that fit is loose, or when the fit and the eight stops disagree by more
     /// than 3%. The least sure one is named; on a tie the waist, then the chest, then the hips.
     public static func plan(_ scan: StationScan) -> FollowUpShot? {
+        if let conflict = scan.requiredRetake { return conflict }
         var stops = scan
         stops.everyFrame = [:]
         let byStops = stops.girths()
@@ -40,5 +41,15 @@ public struct FollowUpShot: Equatable, Sendable {
             if doubt > 1, doubt > (worst?.1 ?? 0) { worst = (level, doubt) }
         }
         return worst.map { FollowUpShot(level: $0.0) }
+    }
+
+    public func accepts(_ reading: FrameReading, spanReference: Double) -> Bool {
+        guard spanReference.isFinite, spanReference >= StopGuide.openArmSpan,
+              let span = reading.armSpan, span.isFinite, span > 0,
+              StopGuide.fullyVisible(reading), StopGuide.cutEdges(reading).isEmpty,
+              reading.levels[level] != nil else { return false }
+        let ratio = span / spanReference
+        if station != 2 && StopGuide.armsDown(reading) { return false }
+        return StopGuide.fit(station: station, spanRatio: ratio, shoulderRatio: nil) == .ok
     }
 }

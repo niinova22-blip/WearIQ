@@ -18,8 +18,9 @@ public struct FitEngine: FitAnalyzing {
 
     public func analyze(body: BodyProfile, garment: GarmentSpec, preference: FitPreference = .asDesigned) -> FitAnalysis {
         let rules = EaseTable.rules(for: garment.category, fit: garment.fitStyle, leg: garment.legCut)
-        let sizes = garment.sizes.map { evaluate(size: $0, body: body, garment: garment, rules: rules, preference: preference) }
-        var analysis = FitAnalysis(recommendation: recommend(sizes: sizes, rules: rules), sizes: sizes)
+        let chart = evaluateChart(body: body, garment: garment, rules: rules, preference: preference)
+        let sizes = chart.sizes
+        var analysis = FitAnalysis(recommendation: recommend(chart, rules: rules), sizes: sizes)
         let critical = rules.filter(\.critical)
         if let rule = critical.first, analysis.recommendedSize != nil,
            !sizes.contains(where: { s in s.region(rule.region).map { $0.verdict != .tight && $0.verdict != .loose } ?? false }) {
@@ -33,18 +34,50 @@ public struct FitEngine: FitAnalyzing {
 
     // MARK: - Per size
 
-    private func evaluate(size: SizeEntry, body: BodyProfile, garment: GarmentSpec, rules: [RegionRule], preference: FitPreference) -> SizeFit {
+    private struct EvaluatedChart {
+        var sizes: [SizeFit]
+        var usedNeutralCost = false
+    }
+
+    /// Missing optional measurements should not give a size a zero-cost advantage.
+    /// Rank such a region at the average cost of the otherwise eligible alternatives.
+    /// This affects the comparison only. Never invent measurements or verdicts.
+    private func evaluateChart(body: BodyProfile, garment: GarmentSpec, rules: [RegionRule],
+                               preference: FitPreference) -> EvaluatedChart {
+        let rows = garment.sizes.map { evaluate(size: $0, body: body, garment: garment, rules: rules, preference: preference) }
+        var chart = EvaluatedChart(sizes: rows.map(\.fit))
+        let usable = rows.indices.filter { rows[$0].fit.hasCriticalData }
+        let fitting = usable.filter { rows[$0].fit.fitsCriticalRegions }
+        let candidates = fitting.isEmpty ? usable : fitting
+        guard candidates.count > 1 else { return chart }
+        for rule in rules where !rule.critical {
+            let observed = candidates.compactMap { rows[$0].costs[rule.region] }
+            guard !observed.isEmpty, observed.count < candidates.count else { continue }
+            let neutralCost = observed.reduce(0, +) / Double(observed.count)
+            for i in candidates where rows[i].fit.region(rule.region)?.missing == .garmentMeasurement {
+                chart.sizes[i].penalty += neutralCost
+                chart.usedNeutralCost = true
+            }
+        }
+        return chart
+    }
+
+    private func evaluate(size: SizeEntry, body: BodyProfile, garment: GarmentSpec, rules: [RegionRule],
+                          preference: FitPreference) -> (fit: SizeFit, costs: [FitRegion: Double]) {
         var regions: [RegionFit] = []
+        var costs: [FitRegion: Double] = [:]
         var penalty = 0.0
         var hasCritical = true
+        var criticalMismatch = false
 
         for rule in rules {
-            guard let b = rule.region == .shoulder ? body[.shoulderWidth].map(Self.acrossBack) : body[rule.body] else {
+            guard let raw = body[rule.body], raw.usableForFit else {
                 regions.append(.missing(rule.region, .bodyMeasurement))
                 if rule.critical { hasCritical = false }
                 continue
             }
-            guard let g = size.values[rule.garment] else {
+            let b = rule.region == .shoulder ? Self.acrossBack(raw) : raw
+            guard let g = size.values[rule.garment], g.usableForFit else {
                 regions.append(.missing(rule.region, .garmentMeasurement))
                 if rule.critical { hasCritical = false }
                 continue
@@ -54,9 +87,13 @@ public struct FitEngine: FitAnalyzing {
             if rule.garment == .sleeveLength, garment.chartKind == .garment, g.cm < 0.6 * b.cm { continue }
             let (fit, p) = evaluate(rule: rule, body: b, garment: g, spec: garment, preference: preference)
             regions.append(fit)
+            costs[rule.region] = p
+            if rule.critical && (fit.verdict == .tight || fit.verdict == .loose) { criticalMismatch = true }
             penalty += p
         }
-        return SizeFit(label: size.label, regions: regions, penalty: penalty, hasCriticalData: hasCritical)
+        var result = SizeFit(label: size.label, regions: regions, penalty: penalty, hasCriticalData: hasCritical)
+        result.criticalMismatch = criticalMismatch
+        return (result, costs)
     }
 
     private func evaluate(rule: RegionRule, body b: MeasuredValue, garment g: MeasuredValue, spec: GarmentSpec, preference: FitPreference) -> (RegionFit, Double) {
@@ -104,11 +141,16 @@ public struct FitEngine: FitAnalyzing {
             severity = .minor
         }
 
-        let pIdeal = Self.normalCDF((range.upperBound - ease) / max(sigma, 0.01))
-            - Self.normalCDF((range.lowerBound - ease) / max(sigma, 0.01))
+        // Both tails count as a miss, but only the tail on the reported side
+        // supports a statement such as "short". A very noisy measurement may
+        // have little chance of being ideal and an equal chance of either miss.
+        let below = sigma > 0 ? Self.normalCDF((range.lowerBound - ease) / sigma) : (outside < 0 ? 1.0 : 0.0)
+        let above = sigma > 0 ? Self.normalCDF((ease - range.upperBound) / sigma) : (outside > 0 ? 1.0 : 0.0)
+        let pIdeal = max(0, 1 - below - above)
+        let decisive = outside == 0 ? pIdeal : (outside < 0 ? below : above)
 
         var offset: ClosedRange<Double>?
-        if outside != 0 {
+        if outside != 0, decisive > 0.6 {
             // A body chart's length is the body the size suits, so the useful number is the
             // whole difference ("about 6 cm longer than your leg"), not the part beyond the
             // tolerance.
@@ -117,24 +159,31 @@ public struct FitEngine: FitAnalyzing {
         }
 
         // Confidence: how sure are we about the verdict, given the uncertainty?
-        let decisive = outside == 0 ? pIdeal : 1 - pIdeal
         var confidence: ConfidenceLevel = decisive > 0.8 ? .high : (decisive > 0.6 ? .medium : .low)
         // A body known only from height and weight is a population's average for them: the
         // people it stands for differ by a size either way. Advice from it is never sure;
         // of 776 garments checked on 400 shoppers it named a different size from the tape
         // a third of the time while calling itself sure (docs/VALIDATION.md §15).
-        if b.source == .estimated { confidence = min(confidence, .medium) }
+        if b.source == .estimated || g.source == .estimated { confidence = min(confidence, .medium) }
 
         let expected = Self.expectedPenalty(ease: ease, sigma: sigma, range: range, rule: rule, comfort: comfort)
         var fit = RegionFit(region: rule.region, verdict: verdict, severity: severity,
                             estimatedOffsetCm: offset, probabilityIdeal: pIdeal,
                             confidence: confidence, missing: nil)
         fit.easeCm = ease
+        fit.probabilityBelowRange = below
+        fit.probabilityAboveRange = above
+        if spec.chartKind == .garment {
+            let radius = 1.96 * sigma
+            fit.easeInterval95Cm = (ease - radius)...(ease + radius)
+        }
         // Wearable: within the range, or out of it by no more than a slight miss (the
         // comfort range of an everyday fit counts as slight too).
         let lo = min(range.lowerBound - rule.majorThreshold, comfort?.lowerBound ?? .infinity)
         let hi = max(range.upperBound + rule.majorThreshold, comfort?.upperBound ?? -.infinity)
-        fit.probabilityWearable = Self.normalCDF((hi - ease) / max(sigma, 0.01)) - Self.normalCDF((lo - ease) / max(sigma, 0.01))
+        fit.probabilityWearable = sigma > 0
+            ? Self.normalCDF((hi - ease) / sigma) - Self.normalCDF((lo - ease) / sigma)
+            : ((lo...hi).contains(ease) ? 1 : 0)
         if byCutOnly { fit.byCutOnly = true }
         return (fit, rule.weight * expected)
     }
@@ -198,8 +247,8 @@ public struct FitEngine: FitAnalyzing {
                 guard let v = body[d] else { continue }
                 moved[d] = MeasuredValue(cm: v.cm + k * v.uncertaintyCm, uncertaintyCm: v.uncertaintyCm, source: v.source)
             }
-            let sizes = garment.sizes.map { evaluate(size: $0, body: moved, garment: garment, rules: rules, preference: preference) }
-            switch recommend(sizes: sizes, rules: rules) {
+            let chart = evaluateChart(body: moved, garment: garment, rules: rules, preference: preference)
+            switch recommend(chart, rules: rules) {
             case let .size(l, _): return l
             case let .between(a, b): return a == label || b == label ? label : a
             case .insufficientData: return nil
@@ -210,17 +259,14 @@ public struct FitEngine: FitAnalyzing {
         return rec
     }
 
-    private func recommend(sizes: [SizeFit], rules: [RegionRule]) -> SizeRecommendation {
+    private func recommend(_ chart: EvaluatedChart, rules: [RegionRule]) -> SizeRecommendation {
+        let sizes = chart.sizes
         let criticalRegions = Set(rules.filter(\.critical).map(\.region))
         var usable = sizes.enumerated().filter { $0.element.hasCriticalData }
         // A size that fits where it matters (the chest of a top, the waist of trousers)
         // beats one that doesn't, however the rest adds up: a chest you can't close, or a
         // waistband that falls down, isn't made up for by sleeves the right length.
-        func fitsWhereItMatters(_ s: SizeFit) -> Bool {
-            s.regions.filter { criticalRegions.contains($0.region) }
-                .allSatisfy { $0.verdict != .tight && $0.verdict != .loose }
-        }
-        let fitting = usable.filter { fitsWhereItMatters($0.element) }
+        let fitting = usable.filter { $0.element.fitsCriticalRegions }
         if !fitting.isEmpty { usable = fitting }
         guard let best = usable.min(by: { $0.element.penalty < $1.element.penalty }) else {
             let missing = rules.filter(\.critical).map(\.region)
@@ -243,7 +289,11 @@ public struct FitEngine: FitAnalyzing {
         let criticalConfidence = measured.filter { criticalRegions.contains($0.region) }.map(\.confidence).min() ?? .low
         let coverage = Double(measured.count) / Double(max(rules.count, 1))
         var confidence = criticalConfidence
-        if coverage < 0.6 { confidence = min(confidence, .medium) }
+        // If the candidates were compared using a neutral cost, the missing
+        // value could still have changed which size won.
+        if coverage < 0.6 || chart.usedNeutralCost || sizes.contains(where: { !$0.hasCriticalData }) {
+            confidence = min(confidence, .medium)
+        }
         if coverage < 0.4 { confidence = .low }
         return .size(label: best.element.label, confidence: confidence)
     }
@@ -300,6 +350,12 @@ public struct FitEngine: FitAnalyzing {
 
     static func normalCDF(_ z: Double) -> Double {
         0.5 * erfc(-z / 2.0.squareRoot())
+    }
+}
+
+private extension MeasuredValue {
+    var usableForFit: Bool {
+        cm.isFinite && cm > 0 && uncertaintyCm.isFinite && uncertaintyCm >= 0
     }
 }
 

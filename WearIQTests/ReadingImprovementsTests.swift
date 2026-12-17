@@ -10,6 +10,34 @@ import WearIQCore
 /// the new trouser measurements' names, and a size chart photo read on the device.
 @MainActor
 @Suite struct ReadingImprovementsTests {
+    @Test func notesDependOnGarmentAndConfidence() {
+        var region = RegionFit(region: .waist, verdict: .loose, severity: .major,
+                               estimatedOffsetCm: nil, probabilityIdeal: nil, confidence: .high, missing: nil)
+        #expect(region.wearNote(category: .pants) != region.wearNote(category: .shirt))
+        region.confidence = .low
+        #expect(region.wearNote(category: .pants) == region.wearNote(category: .shirt))
+        region.verdict = .insufficientData
+        region.missing = .bodyMeasurement
+        #expect(region.wearNote(category: .pants) == String(localized: "Your profile lacks this measurement"))
+    }
+
+    @Test func renderedDataCompletesTheSameProduct() {
+        var plain = ProductInfo()
+        plain.name = "Shirt"
+        plain.availableSizes = ["S", "M"]
+        plain.sizeStock = ["S": true]
+        var rendered = ProductInfo()
+        rendered.price = 1299
+        rendered.currency = "TRY"
+        rendered.sizeStock = ["M": false, "XL": true]
+        rendered.measurementText = "Sleeve length 60 cm"
+        let result = ProductDataService.merge(plain, rendered)
+        #expect(result.sizeStock == ["S": true, "M": false])
+        #expect(result.currency == "TRY")
+        #expect(result.price == 1299)
+        #expect(result.measurementText == rendered.measurementText)
+    }
+
     @Test func reasonsReadAsWords() {
         let fits = DecisionSummary.Part.region(.waist, .ideal).text(capitalised: true)
         #expect(fits.hasPrefix(FitRegion.waist.title))

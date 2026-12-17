@@ -83,29 +83,22 @@ extension RegionFit {
     /// seams sit about 2 cm low" says more than "loose". Half the shoulder difference
     /// falls on each side.
     var placementText: String? {
+        guard confidence != .low, let interval = easeInterval95Cm else { return nil }
         func cm(_ v: Double) -> String { String(Int(max(1, v.rounded()))) }
         let amount = estimatedOffsetCm.map { ($0.lowerBound + $0.upperBound) / 2 }
         switch (region, verdict) {
         case (.shoulder, .ideal):
             return String(localized: "Seams sit on your shoulders")
         case (.shoulder, .slightlyLoose), (.shoulder, .loose):
-            guard let easeCm, easeCm > 0 else { return nil }
+            guard let easeCm, interval.lowerBound > 0 else { return nil }
             return String(localized: "Shoulder seams sit about \(cm(easeCm / 2)) cm low")
         case (.shoulder, .slightlyTight), (.shoulder, .tight):
-            guard let easeCm, easeCm < 0 else { return nil }
+            guard let easeCm, interval.upperBound < 0 else { return nil }
             return String(localized: "Shoulder seams sit about \(cm(-easeCm / 2)) cm inside your shoulders")
-        case (.sleeve, .long):
-            return amount.map { String(localized: "Sleeves reach about \(cm($0)) cm past your wrists") }
-        case (.sleeve, .short):
-            return amount.map { String(localized: "Sleeves end about \(cm($0)) cm above your wrists") }
         case (.bodyLength, .long):
             return amount.map { String(localized: "About \(cm($0)) cm longer than usual") }
         case (.bodyLength, .short):
             return amount.map { String(localized: "About \(cm($0)) cm shorter than usual") }
-        case (.inseam, .long), (.outseam, .long):
-            return amount.map { String(localized: "Legs about \(cm($0)) cm long; they'll gather at the ankle") }
-        case (.inseam, .short), (.outseam, .short):
-            return amount.map { String(localized: "Legs end about \(cm($0)) cm above the ankle") }
         default:
             return nil
         }
@@ -193,112 +186,56 @@ enum FitExplanation {
     }
 }
 
-extension FitExplanation {
-    /// How one size will look and feel, in a sentence or two, built from the region results.
-    /// A clearly loose body also drops the shoulder seam, so sleeves and length look longer
-    /// than their numbers suggest; that is said in words, the numbers stay as measured.
-    static func summary(for size: SizeFit, recommended: String?) -> String {
-        func verdict(_ r: FitRegion) -> FitVerdict? {
-            size.regions.first { $0.region == r && $0.verdict != .insufficientData }?.verdict
+extension RegionFit {
+    /// A likely consequence of this particular region's verdict. Never infer
+    /// another region from it (e.g. dropped shoulders from a loose waistband).
+    func wearNote(category: GarmentCategory?) -> String {
+        guard verdict != .insufficientData else { return detailText }
+        guard confidence != .low else { return String(localized: "This is a rough estimate. Check the measurement before choosing.") }
+        if byCutOnly == true {
+            return verdict == .slightlyTight ? String(localized: "Less room than the cut suggests, but still within a regular fit.") : String(localized: "More room than the cut suggests, still within a regular fit.")
         }
-        let girth = verdict(.chest) ?? verdict(.waist) ?? verdict(.hip)
-        let sleeve = verdict(.sleeve)
-        let length = verdict(.bodyLength) ?? verdict(.inseam)
-        let isRecommended = size.label == recommended
-        var parts: [String] = []
-
-        switch girth {
-        case .loose?:
-            parts.append(String(localized: "Clearly roomy through the body."))
-            // Long sleeves or length are said below in their own words.
-            if sleeve != .long, length != .long, sleeve != .short || length != .short {
-                parts.append(String(localized: "The shoulder seam will sit lower, so sleeves and length can look a little longer."))
+        let bottom = category?.isBottom == true
+        if let placementText, region != .sleeve && region != .inseam && region != .outseam {
+            return placementText
+        }
+        switch (region, verdict) {
+        case (.chest, .tight): return String(localized: "The fabric may pull across your chest when you reach forward.")
+        case (.chest, .slightlyTight): return String(localized: "It may hug your chest without much extra room.")
+        case (.chest, .ideal): return String(localized: "There should be room to move your arms without pulling at the chest.")
+        case (.chest, .slightlyLoose): return String(localized: "The fabric should fall a little away from your chest.")
+        case (.chest, .loose): return String(localized: "Expect a wide, boxy shape across your chest.")
+        case (.waist, .tight): return bottom ? String(localized: "The waistband may dig in when you sit down.") : String(localized: "The fabric may pull around your middle when you sit.")
+        case (.waist, .slightlyTight): return String(localized: "It may sit close around your waist, especially when seated.")
+        case (.waist, .ideal): return bottom ? String(localized: "The waistband should stay in place without pinching.") : String(localized: "It should follow your waist without pulling.")
+        case (.waist, .slightlyLoose): return String(localized: "Expect a small gap at the waist.")
+        case (.waist, .loose): return category == .pants || category == .shorts ? String(localized: "The waistband may slide down. A belt could help.") : String(localized: "It may hang straight rather than follow your waist.")
+        case (.hip, .tight): return String(localized: "It may pull across the hips when you sit or bend.")
+        case (.hip, .slightlyTight): return String(localized: "It may trace your hips closely when you walk.")
+        case (.hip, .ideal): return String(localized: "There should be room at the hips to sit comfortably.")
+        case (.hip, .slightlyLoose): return String(localized: "Expect a little extra room across the hips.")
+        case (.hip, .loose): return String(localized: "Extra fabric may fold around the hips.")
+        case (.thigh, .tight): return String(localized: "It may restrict your stride or pull when you climb stairs.")
+        case (.thigh, .slightlyTight): return String(localized: "It may skim your thighs as you walk.")
+        case (.thigh, .ideal): return String(localized: "There should be room to take a full stride.")
+        case (.thigh, .slightlyLoose): return String(localized: "The leg should fall loosely from the thigh.")
+        case (.thigh, .loose): return String(localized: "Expect a wide leg with extra folds around the thigh.")
+        case (.shoulder, .tight), (.shoulder, .slightlyTight): return String(localized: "It may pull when you reach across your body.")
+        case (.shoulder, .loose), (.shoulder, .slightlyLoose): return String(localized: "The shoulder line may extend past your shoulder.")
+        case (.sleeve, .short): return String(localized: "The cuffs may ride up when you bend your elbows.")
+        case (.sleeve, .long): return String(localized: "The cuffs may cover part of your hands.")
+        case (.sleeve, .ideal): return String(localized: "The sleeves should end near your wrists.")
+        case (.bodyLength, .short): return String(localized: "The hem may lift when you raise your arms.")
+        case (.bodyLength, .long): return String(localized: "The hem may sit lower on your hips.")
+        case (.bodyLength, .ideal): return String(localized: "The hem should sit near the usual length for this cut.")
+        case (.inseam, _), (.outseam, _):
+            guard category == .pants else { return verdictTitle }
+            switch verdict {
+            case .short: return String(localized: "The hem may show your ankles.")
+            case .long: return String(localized: "The hem may bunch up over your shoes.")
+            default: return String(localized: "The hem should sit near the ankle.")
             }
-            parts.append(isRecommended || recommended == nil
-                ? String(localized: "Good if you like an oversized look.")
-                : String(localized: "Wearable if you like an oversized look; for a cleaner fit choose \(recommended!)."))
-        case .slightlyLoose?:
-            parts.append(String(localized: "A relaxed, comfortable fit with a little room."))
-        case .tight?:
-            parts.append(String(localized: "Tight through the body; it may pull when you move."))
-            if let recommended, !isRecommended { parts.append(String(localized: "\(recommended) will be more comfortable.")) }
-        case .slightlyTight? where size.regions.contains(where: { $0.byCutOnly == true && $0.verdict == .slightlyTight }):
-            parts.append(String(localized: "Less roomy than its cut: it sits like a regular fit."))
-        case .slightlyTight?:
-            parts.append(String(localized: "Close-fitting; fine if you like it snug."))
-        default:
-            parts.append(isRecommended ? String(localized: "Fits your body well.") : String(localized: "The body fits."))
+        default: return verdictTitle
         }
-
-        switch (sleeve, length) {
-        case (.short?, .short?): parts.append(String(localized: "Sleeves and length will be short."))
-        case (.short?, _): parts.append(String(localized: "Sleeves will be a little short."))
-        case (_, .short?): parts.append(String(localized: "It will be a little short in length."))
-        case (_, .long?) where verdict(.inseam) == .long:
-            let amount = size.regions.first { $0.region == .inseam }?.offsetText
-            parts.append(amount.map { String(localized: "The legs will be long (\($0)); roll or hem them.") }
-                ?? String(localized: "The legs will be a little long; roll or hem them."))
-        case (.long?, .long?): parts.append(String(localized: "Sleeves and length will be long."))
-        case (.long?, _): parts.append(String(localized: "Sleeves will be long; roll them back."))
-        case (_, .long?): parts.append(String(localized: "Longer than usual; tuck it in or wear it loose."))
-        default: break
-        }
-        return parts.joined(separator: " ")
-    }
-}
-
-
-extension FitExplanation {
-    /// How a size sits, the way a tailor would say it, one short phrase per region:
-    /// "Waist snug · Seat relaxed · Legs slim · Hem 3 cm long, breaks at the ankle".
-    static func tailorPhrases(_ regions: [RegionFit], trousers: Bool) -> [String] {
-        func cm(_ r: RegionFit) -> String? {
-            guard let o = r.estimatedOffsetCm else { return nil }
-            return String(Int(max(1, ((o.lowerBound + o.upperBound) / 2).rounded())))
-        }
-        let phrases = regions.compactMap { r -> String? in
-            switch (r.region, r.verdict) {
-            case (_, .insufficientData): return nil
-            case (.shoulder, .ideal): return String(localized: "Shoulder seam on the shoulder")
-            case (.shoulder, .slightlyLoose), (.shoulder, .loose):
-                return r.easeCm.map { String(localized: "Shoulders drop about \(String(Int(max(1, ($0 / 2).rounded())))) cm") }
-                    ?? String(localized: "Shoulders drop")
-            case (.shoulder, .slightlyTight), (.shoulder, .tight): return String(localized: "Shoulders narrow")
-            case (.chest, .tight): return String(localized: "Chest tight")
-            case (.chest, .slightlyTight): return String(localized: "Chest snug")
-            case (.chest, .ideal): return String(localized: "Chest fits")
-            case (.chest, .slightlyLoose): return String(localized: "Chest relaxed")
-            case (.chest, .loose): return String(localized: "Chest roomy")
-            case (.waist, .tight): return String(localized: "Waist tight")
-            case (.waist, .slightlyTight): return String(localized: "Waist snug")
-            case (.waist, .ideal): return String(localized: "Waist fits")
-            case (.waist, .slightlyLoose): return String(localized: "Waist relaxed")
-            case (.waist, .loose): return trousers ? String(localized: "Waist loose, needs a belt") : String(localized: "Waist roomy")
-            case (.hip, .tight): return String(localized: "Seat tight")
-            case (.hip, .slightlyTight): return String(localized: "Seat snug")
-            case (.hip, .ideal): return String(localized: "Seat fits")
-            case (.hip, .slightlyLoose): return String(localized: "Seat relaxed")
-            case (.hip, .loose): return String(localized: "Seat roomy")
-            case (.thigh, .tight): return String(localized: "Legs tight")
-            case (.thigh, .slightlyTight): return String(localized: "Legs slim")
-            case (.thigh, .ideal): return String(localized: "Legs fit")
-            case (.thigh, .slightlyLoose): return String(localized: "Legs relaxed")
-            case (.thigh, .loose): return String(localized: "Legs loose")
-            case (.sleeve, .long): return cm(r).map { String(localized: "Sleeves \($0) cm long") } ?? String(localized: "Sleeves long")
-            case (.sleeve, .short): return cm(r).map { String(localized: "Sleeves \($0) cm short") } ?? String(localized: "Sleeves short")
-            case (.sleeve, _): return String(localized: "Sleeve length right")
-            case (.bodyLength, .long): return cm(r).map { String(localized: "Body \($0) cm long") } ?? String(localized: "Body long")
-            case (.bodyLength, .short): return String(localized: "Body short, cropped")
-            case (.bodyLength, _): return String(localized: "Body length right")
-            case (.inseam, .long), (.outseam, .long):
-                return cm(r).map { String(localized: "Hem \($0) cm long, breaks at the ankle") } ?? String(localized: "Hem long, breaks at the ankle")
-            case (.inseam, .short), (.outseam, .short): return String(localized: "Hem short, ankle shows")
-            case (.inseam, _): return String(localized: "Hem length right")
-            default: return nil
-            }
-        }
-        // Inseam and outseam can say the same thing.
-        var seen = Set<String>()
-        return phrases.filter { seen.insert($0).inserted }
     }
 }

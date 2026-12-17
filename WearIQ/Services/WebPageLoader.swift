@@ -35,16 +35,18 @@ final class WebPageLoader: NSObject, WKNavigationDelegate {
     /// Returns how many such controls the page has.
     static let openSizeGuides = #"""
     (() => {
-      const re = /(beden tablosu|beden.{0,12}rehber|numara rehberi|ürün boyutları|ürün ölçüleri|ölçü tablosu|ölçüm tablosu|olcum tablosu|size guide|size chart|product measurements|^ölçüler$|^olculer$|^measurements$|^dimensions$)/i;
+      const re = /(beden tablosu|beden.{0,12}rehber|numara rehberi|ürün boyutları|ürün ölçüleri|ölçü tablosu|ölçüm tablosu|olcum tablosu|size guide|size chart|size & fit|sizing guide|fit guide|beden kılavuzu|beden kilavuzu|beden ve kalıp|beden ölçüleri|beden olculeri|garment measurements|product measurements|^ölçüler$|^olculer$|^measurements$|^dimensions$)/i;
       // Size recommender widgets ask questions instead of showing a chart.
       const widget = /recommend|fitanalytics|fit-finder|truefit|sizebay/i;
       for (const el of document.querySelectorAll('button, [role="button"], [role="tab"], summary, a')) {
-        if (el.dataset.wqOpened) continue;
+        if (el.dataset.wqOpened || el.disabled || el.getAttribute('aria-expanded') === 'true'
+            || el.getAttribute('aria-selected') === 'true' || el.closest('details[open] > summary')
+            || (el.form && el.type === 'submit')) continue;
         const text = (el.innerText || el.getAttribute('aria-label') || '').trim();
         if (!text || text.length > 40 || !re.test(text)) continue;
         if (widget.test((el.className || '').toString() + ' ' + (el.getAttribute('data-qa-action') || ''))) continue;
         const href = el.getAttribute('href');
-        if (el.tagName === 'A' && href && !href.startsWith('#') && !href.startsWith('javascript')) continue;
+        if (href && !href.startsWith('#')) continue;
         el.dataset.wqOpened = '1';
         try { el.click(); } catch (e) {}
       }
@@ -90,7 +92,7 @@ final class WebPageLoader: NSObject, WKNavigationDelegate {
             last = page
             if isComplete(page) { break }
         }
-        guard var page = last else { return nil }
+        guard !Task.isCancelled, var page = last else { return nil }
         page.text = (try? await webView.evaluateJavaScript("document.body.innerText") as? String) ?? ""
         page.sizeRelatedControls = (try? await webView.evaluateJavaScript(Self.listSizeControls) as? [String]) ?? []
         if let raw = try? await webView.evaluateJavaScript(SizeOptions.script) as? [[String: Any]] {

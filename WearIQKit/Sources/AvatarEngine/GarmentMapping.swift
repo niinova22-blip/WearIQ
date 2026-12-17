@@ -130,7 +130,9 @@ public enum AvatarFitMapper {
                 fit.thighEase = thighTypical + seatSteps * Grading.thighPerHip
             }
             if isTrousers {
-                fit.lengthDelta = diff(.inseam, .inseam) ?? diff(.outseam, .outseam) ?? 0
+                let delta = diff(.inseam, .inseam) ?? diff(.outseam, .outseam)
+                fit.lengthFromChart = delta != nil && spec.chartKind == .garment
+                fit.lengthDelta = delta ?? 0
             } else {
                 // Legs end mid-thigh unless the chart gives the inseam ("bermuda" to the knee).
                 fit.lengthFromChart = size.values[.inseam] != nil
@@ -233,14 +235,16 @@ public enum AvatarFitMapper {
         }
         // Each girth verdict for the zones it covers: loose, fits or tight there.
         func tone(_ r: RegionFit) -> FitTone {
-            switch r.verdict {
+            if r.byCutOnly == true { return .fits }
+            return switch r.verdict {
             case .tight, .slightlyTight: .tight
             case .loose, .slightlyLoose: .loose
             default: .fits
             }
         }
         func tension(_ r: RegionFit) -> ZoneTension {
-            switch r.verdict {
+            if r.byCutOnly == true { return .comfortable }
+            return switch r.verdict {
             case .tight: .tight
             case .slightlyTight: .slightlyTight
             case .loose, .slightlyLoose: .loose
@@ -261,7 +265,8 @@ public enum AvatarFitMapper {
                 covered.append((chest, [.chest, .back]))
                 if tone(chest) == .loose { covered.append((chest, [.sleeve, .elbow])) }
             }
-            if let waist = by(.waist) ?? by(.chest) { covered.append((waist, [.waist, .abdomen, .hip])) }
+            if let waist = by(.waist) ?? by(.chest) { covered.append((waist, [.waist, .abdomen])) }
+            if let hip = by(.hip) ?? by(.waist) ?? by(.chest) { covered.append((hip, [.hip])) }
         }
         for (r, zones) in covered {
             for zone in zones {
@@ -272,11 +277,7 @@ public enum AvatarFitMapper {
         if trousers {
             j.length = length(by(.inseam) ?? by(.outseam))
             if let w = by(.waist) {
-                switch w.verdict {
-                case .tight, .slightlyTight: j.waist = .tight
-                case .loose, .slightlyLoose: j.waist = .loose
-                default: j.waist = .fits
-                }
+                j.waist = tone(w)
             }
         } else {
             j.length = length(by(.bodyLength))

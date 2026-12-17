@@ -23,11 +23,23 @@ import WearIQCore
         let a = try #require(report.stats[.current]?[.waist])
         #expect(a.n == 3 && abs(a.meanAbsoluteError - 3) < 1e-9 && abs(a.bias - (3 - 2 + 4) / 3) < 1e-9)
         #expect(a.medianAbsoluteError == 3 && a.maxAbsoluteError == 4)
+        #expect(a.p95 == 4 && a.maeInterval95 == nil)
+        #expect(a.rmse == sqrt(29.0 / 3))
         let b = try #require(report.stats[.silhouetteFit]?[.waist])
         #expect(abs(b.meanAbsoluteError - (1 + 0.5 + 0.5) / 3) < 1e-9)
         // P1 scanned twice: A read 83 and 84, B 81 and 80.5.
         #expect(abs((report.repeatability[.current]?[.waist] ?? 0) - 0.5.squareRoot()) < 1e-9)
         #expect(report.participants == 2 && report.records == 3)
+    }
+
+    @Test func manualInputsCannotValidateCamera() {
+        var r = record("P1", tape: 80, a: 81, b: 82)
+        r.setTape(.height, 175)
+        r.set(.current, [.height: .init(cm: 175, sdCm: 1, provenance: .observed),
+                         .waist: .init(cm: 80, sdCm: 1, provenance: .tape)])
+        let report = ValidationReport([r])
+        #expect(report.stats[.current] == nil)
+        #expect(report.typedHeight?.n == 1)
     }
 
     @Test func syntheticRecordsNeverCount() {

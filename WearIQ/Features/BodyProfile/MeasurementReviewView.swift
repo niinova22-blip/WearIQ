@@ -4,7 +4,6 @@ import WearIQCore
 
 struct MeasurementReviewView: View {
     @Environment(\.modelContext) private var modelContext
-    @Environment(AppContainer.self) private var container
     @State private var model: MeasurementReviewModel
     @State private var editing: BodyDimension?
     @State private var saveError: String?
@@ -12,8 +11,8 @@ struct MeasurementReviewView: View {
     @State private var braSizeInvalid = false
     let onSaved: () -> Void
 
-    init(profile: BodyProfile, onSaved: @escaping () -> Void) {
-        _model = State(initialValue: MeasurementReviewModel(profile: profile))
+    init(profile: BodyProfile, personID: UUID?, onSaved: @escaping () -> Void) {
+        _model = State(initialValue: MeasurementReviewModel(profile: profile, personID: personID))
         self.onSaved = onSaved
     }
 
@@ -33,8 +32,8 @@ struct MeasurementReviewView: View {
                     Label("Have a tape measure? Measure your waist (or any value) and tap it to enter yours. Later scans adjust to you. Optional.",
                           systemImage: "ruler")
                         .font(.subheadline)
-                    if !TapeCalibration.active.isEmpty {
-                        Text("Adjusted to your tape measurements: \(TapeCalibration.active.map(\.title).joined(separator: ", "))")
+                    if !model.calibration.active.isEmpty {
+                        Text("Adjusted to your tape measurements: \(model.calibration.active.map(\.title).joined(separator: ", "))")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -184,7 +183,7 @@ struct MeasurementReviewView: View {
 
     private func save() {
         do {
-            modelContext.insert(try StoredBodyProfile(profile: model.finalizedProfile(), personID: container.activePersonID))
+            modelContext.insert(try StoredBodyProfile(profile: model.finalizedProfile(), personID: model.calibration.personID))
             try modelContext.save()
             onSaved()
         } catch {

@@ -56,6 +56,9 @@ struct AvatarFitView: View {
     var productName: String?
     /// The product photo, for the garment's own colour.
     var imageURL: URL?
+    /// The result can belong to a different profile from the active shopper.
+    var personID: UUID?
+    @State private var focus: FitRegion?
     /// A garment to wear with this one from the start (screenshots: a whole outfit).
     var startingCompanion: Companion?
     @State private var startedCompanion = false
@@ -117,7 +120,7 @@ struct AvatarFitView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if let body = profiles.of(container.activePersonID).first?.profile, Avatar.Measurements(body) != nil {
+                if let body = profiles.of(personID).first?.profile, Avatar.Measurements(body) != nil {
                     VStack(spacing: 0) {
                         ZStack {
                             if let avatar {
@@ -305,30 +308,28 @@ struct AvatarFitView: View {
         .padding(.top, 8)
     }
 
-    /// How each piece sits, in a tailor's words, over the bottom of the scene.
+    private var focusedRegion: RegionFit? {
+        regions.first { $0.region == focus }
+    }
+
+    @ViewBuilder
     private var tailorCard: some View {
-        let pieces: [(GarmentCategory, [RegionFit])] = [(spec.category, regions)]
-            + (companion.map { c in
-                [(c.spec.category, c.analysis.sizes.first { $0.label == c.size }?.regions ?? [])]
-            } ?? [])
-        let lines = pieces.compactMap { category, regions -> (String, String)? in
-            let phrases = FitExplanation.tailorPhrases(regions, trousers: !category.isTop)
-            return phrases.isEmpty ? nil : (category.title, phrases.joined(separator: " · "))
-        }
-        return VStack(alignment: .leading, spacing: 4) {
-            ForEach(lines, id: \.0) { line in
-                Text("**\(line.0)**  \(line.1)")
-                    .font(.caption)
-                    .foregroundStyle(.white)
+        if !hiddenLayers.contains(0),
+           let r = focusedRegion ?? regions.first(where: { $0.severity == .major })
+            ?? regions.first(where: { $0.severity == .minor }) ?? regions.first {
+            VStack(alignment: .leading, spacing: 4) {
+                Text([sizeLabel, r.region.title, r.verdictTitle].joined(separator: " · "))
+                    .font(.subheadline.bold())
+                Text(r.wearNote(category: spec.category)).font(.footnote)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            .foregroundStyle(.white)
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 14))
+            .padding(.horizontal, 12)
+            .accessibilityElement(children: .combine)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
-        .padding(.horizontal, 12)
-        .opacity(lines.isEmpty ? 0 : 1)
     }
 
     /// Front, side and back: turns the avatar there, the garment swinging as it goes.
@@ -355,7 +356,12 @@ struct AvatarFitView: View {
 
     /// Each fit line that has something to say, labelled where it is.
     private func labels(_ avatar: Avatar) -> [SceneLabel] {
-        avatar.layers.enumerated().filter { !hiddenLayers.contains($0.offset) }.flatMap { index, layer in
+        if let r = focusedRegion, !hiddenLayers.contains(0),
+           let point = avatar.anchors[AvatarFitMapper.anchor(for: r.region, trousers: spec.category.isBottom)] {
+            return [SceneLabel(id: "focus-\(r.region.rawValue)", position: point, normal: Vec3(0, 0, 1),
+                               side: point.x >= 0 ? 1 : -1, text: r.region.title + " · " + r.verdictTitle)]
+        }
+        return avatar.layers.enumerated().filter { !hiddenLayers.contains($0.offset) }.flatMap { index, layer in
             let trousers = layer.fit.kind == .trousers
             // The layers are this garment, then the one worn with it.
             let verdicts = index == 0 ? regions : companionRegions
@@ -446,9 +452,12 @@ struct AvatarFitView: View {
                 if spec.sizes.count > 1 {
                     SizeChipRow(labels: spec.sizes.map(\.label), selection: $sizeLabel)
                 }
-                regionRows(regions)
+                if !regions.isEmpty {
+                    Text("Tap a region to locate it on the avatar.").font(.caption).foregroundStyle(.secondary)
+                    regionRows(regions, category: spec.category, interactive: true)
+                }
                 placementRows(layer: 0)
-                if let body = profiles.of(container.activePersonID).first?.profile { reliability(body) }
+                if let body = profiles.of(personID).first?.profile { reliability(body) }
                 companionSection
                 details
                 Text("A model of the garment from its size chart, not its own pattern.")
@@ -462,16 +471,45 @@ struct AvatarFitView: View {
         .sensoryFeedback(.selection, trigger: sizeLabel)
     }
 
-    private func regionRows(_ regions: [RegionFit]) -> some View {
+    private func regionRows(_ regions: [RegionFit], category: GarmentCategory, interactive: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(regions, id: \.region) { r in
-                HStack(alignment: .firstTextBaseline) {
-                    Image(systemName: r.severity.symbol).foregroundStyle(r.severity.color)
-                    Text(r.region.title)
-                    Spacer()
-                    Text(r.detailText).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+                if interactive {
+                    Button {
+                        focus = focus == r.region ? nil : r.region
+                        if focus != nil {
+                            hiddenLayers.remove(0)
+                            showsFitColors = true
+                            facing = 0
+                            facingTurn += 1
+                        }
+                    } label: {
+                        HStack {
+                            Label(r.region.title, systemImage: r.severity.symbol)
+                                .foregroundStyle(r.severity.color)
+                            Spacer()
+                            Text(r.verdictTitle).multilineTextAlignment(.trailing)
+                            Image(systemName: focus == r.region ? "scope" : "circle")
+                                .foregroundStyle(.secondary)
+                        }
+                        .font(.subheadline.weight(.medium))
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 44)
+                        .background(Color.accentColor.opacity(focus == r.region ? 0.18 : 0.05),
+                                    in: RoundedRectangle(cornerRadius: 12))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityValue(r.wearNote(category: category))
+                    .accessibilityAddTraits(focus == r.region ? .isSelected : [])
+                } else {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Label(r.region.title + " · " + r.verdictTitle, systemImage: r.severity.symbol)
+                            .foregroundStyle(r.severity.color)
+                        Text(r.wearNote(category: category)).foregroundStyle(.secondary)
+                    }
+                    .font(.subheadline)
                 }
-                .font(.subheadline)
             }
         }
     }
@@ -482,7 +520,7 @@ struct AvatarFitView: View {
     private func placementRows(layer: Int) -> some View {
         if frame == nil, !draping, let avatar, avatar.layers.indices.contains(layer) {
             // An edge the size-chart rows above already judge isn't said twice.
-            let judged = Set((layer == 0 ? regions : []).filter { $0.verdict != .insufficientData }.map(\.region))
+            let judged = Set((layer == 0 ? regions : companionRegions).filter { $0.verdict != .insufficientData }.map(\.region))
             let placements = avatar.layers[layer].placements.filter { p in
                 switch p.edge {
                 case .sleeve: !judged.contains(.sleeve)
@@ -562,8 +600,7 @@ struct AvatarFitView: View {
                 if companion.spec.sizes.count > 1 {
                     sizeChips(companion.spec.sizes.map(\.label), selected: companion.size) { self.companion?.size = $0 }
                 }
-                regionRows(companion.analysis.sizes.first { $0.label == companion.size }?.regions
-                    .filter { $0.verdict != .insufficientData } ?? [])
+                regionRows(companionRegions, category: companion.spec.category)
                 placementRows(layer: 1)
             }
         } else if spec.category != .dress {
@@ -610,7 +647,7 @@ struct AvatarFitView: View {
     private var companionPicker: some View {
         let wantTop = !spec.category.isTop
         // A dress goes with neither.
-        let candidates = saved.filter { $0.spec.map { $0.category.isTop == wantTop && $0.category != .dress } ?? false }
+        let candidates = saved.filter { $0.personID == personID && $0.spec.map { $0.category.isTop == wantTop && $0.category != .dress } ?? false }
         return NavigationStack {
             Group {
                 if candidates.isEmpty {
@@ -648,7 +685,7 @@ struct AvatarFitView: View {
         guard let spec = item.spec, let saved = item.analysis else { return }
         // Judged again on the body as it is now: a saved verdict may predate a rescan or
         // a fix in the fit engine, and the avatar is built from the current body.
-        let analysis = profiles.of(container.activePersonID).first?.profile.map { FitEngine().analyze(body: $0, garment: spec) } ?? saved
+        let analysis = profiles.of(personID).first?.profile.map { FitEngine().analyze(body: $0, garment: spec) } ?? saved
         let size = analysis.recommendedSize?.label ?? analysis.ranked.first?.label ?? spec.sizes.first?.label
         guard let size else { return }
         companion = Companion(key: item.productKey, name: item.productName ?? String(localized: "Garment"), spec: spec,
@@ -757,7 +794,7 @@ struct AvatarFitView: View {
     }
 
     private func compareSizes() async {
-        guard let body = profiles.of(container.activePersonID).first?.profile, var measured = Avatar.Measurements(body) else { return }
+        guard let body = profiles.of(personID).first?.profile, var measured = Avatar.Measurements(body) else { return }
         measured.sex = measured.sex ?? BodySex(rawValue: sexRaw)
         let m = measured
         comparing = true

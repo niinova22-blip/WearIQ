@@ -1,6 +1,100 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Face the phone with arms out": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Yüzün telefona dönükken kollarını iki yana aç"}}}},
+    "One full turn in 10 seconds": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "10 saniyede bir tam tur"}}}},
+    "The countdown starts when both hands are in view.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "İki elin de kadraja girip sabit kalınca geri sayım başlar."}}}},
+    "Measurement details": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Ölçü ayrıntıları"}}}},
+    "Based on the body size guide. Exact garment room is unknown.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Vücut ölçü tablosuna göre yorumlandı. Kıyafetin gerçek bolluk payı bilinmiyor."}}}},
+    "This is a rough estimate. Check the measurement before choosing.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Bu bölge için tahmin belirsiz. Seçmeden önce ölçüyü kontrol et."}}}},
+    "Less room than the cut suggests, but still within a regular fit.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Kalıbın vaat ettiğinden daha oturur, yine de normal kesim aralığında kalır."}}}},
+    "More room than the cut suggests, still within a regular fit.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Kalıbın vaat ettiğinden daha bol, yine de normal kesim aralığında kalır."}}}},
+    "The fabric may pull across your chest when you reach forward.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Kollarını öne uzattığında kumaş göğsünde gerilebilir."}}}},
+    "It may hug your chest without much extra room.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Göğsünü sarabilir, fazladan pek pay kalmayabilir."}}}},
+    "There should be room to move your arms without pulling at the chest.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Kollarını hareket ettirirken göğsünde gerilme olmaması beklenir."}}}},
+    "The fabric should fall a little away from your chest.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Kumaş göğsüne yapışmadan hafif dökümlü durabilir."}}}},
+    "Expect a wide, boxy shape across your chest.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Göğüs kısmı belirgin biçimde bol ve geniş durabilir."}}}},
+    "The waistband may dig in when you sit down.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Oturduğunda bel bandı sıkıştırabilir."}}}},
+    "The fabric may pull around your middle when you sit.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Oturduğunda kumaş bel çevrende gerilebilir."}}}},
+    "It may sit close around your waist, especially when seated.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Özellikle otururken belini hafifçe sarabilir."}}}},
+    "The waistband should stay in place without pinching.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Bel bandının sıkmadan yerinde durması beklenir."}}}},
+    "It should follow your waist without pulling.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Bel hattını germeden takip etmesi beklenir."}}}},
+    "Expect a small gap at the waist.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Belinde bir miktar boşluk kalabilir."}}}},
+    "The waistband may slide down. A belt could help.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Belden aşağı kayabilir. Kemer işe yarayabilir."}}}},
+    "It may hang straight rather than follow your waist.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Bel hattın daha az belirgin olur, kumaş düz dökülebilir."}}}},
+    "It may pull across the hips when you sit or bend.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Otururken veya eğilirken kalçanda gerilme olabilir."}}}},
+    "It may trace your hips closely when you walk.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Yürürken kalça hattını belirgin şekilde sarabilir."}}}},
+    "There should be room at the hips to sit comfortably.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Kalça kısmında rahatça oturman için yeterli pay olması beklenir."}}}},
+    "Expect a little extra room across the hips.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Kalçanda biraz fazladan hareket payı kalabilir."}}}},
+    "Extra fabric may fold around the hips.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Kalça çevresinde fazla kumaş katlanabilir."}}}},
+    "It may restrict your stride or pull when you climb stairs.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Adımını kısıtlayabilir, merdiven çıkarken üst bacağında gerilebilir."}}}},
+    "It may skim your thighs as you walk.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Yürürken üst bacağına hafifçe temas edebilir."}}}},
+    "There should be room to take a full stride.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Rahat adım atabilmen için üst bacakta yeterli pay beklenir."}}}},
+    "The leg should fall loosely from the thigh.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Üst bacaktan itibaren hafif bol dökülebilir."}}}},
+    "Expect a wide leg with extra folds around the thigh.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Üst bacak geniş durabilir, kumaşta katlanmalar olabilir."}}}},
+    "It may pull when you reach across your body.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Kolunu karşı tarafa uzattığında omuzda gerilme olabilir."}}}},
+    "The shoulder line may extend past your shoulder.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Omuz dikişi omuz ucundan aşağı düşebilir."}}}},
+    "The cuffs may ride up when you bend your elbows.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Dirseklerini büktüğünde manşetler yukarı çıkabilir."}}}},
+    "The cuffs may cover part of your hands.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Manşetler ellerinin bir kısmını örtebilir."}}}},
+    "The sleeves should end near your wrists.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Kolların bilek hizasında bitmesi beklenir."}}}},
+    "The hem may lift when you raise your arms.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Kollarını kaldırınca alt uç yukarı çıkabilir."}}}},
+    "The hem may sit lower on your hips.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Alt uç kalçanda daha aşağıda durabilir."}}}},
+    "The hem should sit near the usual length for this cut.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Alt ucun bu kesim için normal boyda durması beklenir."}}}},
+    "The hem may show your ankles.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Paça ayak bileğini açıkta bırakabilir."}}}},
+    "The hem may bunch up over your shoes.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Paça ayakkabının üzerinde toplanabilir."}}}},
+    "The hem should sit near the ankle.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Paçanın ayak bileği hizasında bitmesi beklenir."}}}},
+    "Tap a region to locate it on the avatar.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Avatarda görmek için bir bölgeye dokun."}}}},
+    "Reading sizes, fabric and measurements…": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Bedenler, kumaş ve ölçüler okunuyor…"}}}},
+    "Paste a product link to check its cut, fabric and size chart.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Kalıp, kumaş ve beden tablosunu incelemek için ürün bağlantısını yapıştır."}}}},
+    "Clear link": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Bağlantıyı temizle"}}}},
+    "Add light in front of you.": {
+      "localizations": { "tr": { "stringUnit": { "state": "translated", "value": "Önden gelen ışığı artır." } } }
+    },
+    "Move away from bright backlight.": {
+      "localizations": { "tr": { "stringUnit": { "state": "translated", "value": "Arkandaki güçlü ışıktan uzaklaş." } } }
+    },
+    "Check focus and stand against a contrasting background.": {
+      "localizations": { "tr": { "stringUnit": { "state": "translated", "value": "Kameranın odağını kontrol et. Arka plandan kolayca ayırt edilebileceğin bir yere geç." } } }
+    },
+    "Retailer’s garment measurement": {
+      "localizations": { "tr": { "stringUnit": { "state": "translated", "value": "Satıcının ürün ölçüsü" } } }
+    },
+    "Suggested body measurement": {
+      "localizations": { "tr": { "stringUnit": { "state": "translated", "value": "Önerilen vücut ölçüsü" } } }
+    },
+    "Read from size chart": {
+      "localizations": { "tr": { "stringUnit": { "state": "translated", "value": "Beden tablosundan okundu" } } }
+    },
+    "Calculated from flat width": {
+      "localizations": { "tr": { "stringUnit": { "state": "translated", "value": "Düz serimden hesaplandı" } } }
+    },
+    "Statistical estimate": {
+      "localizations": { "tr": { "stringUnit": { "state": "translated", "value": "İstatistiksel tahmin" } } }
+    },
+    "Entered manually": {
+      "localizations": { "tr": { "stringUnit": { "state": "translated", "value": "Elle girildi" } } }
+    },
+    "Measurement errors (cm)": {
+      "localizations": { "tr": { "stringUnit": { "state": "translated", "value": "Ölçüm hataları (cm)" } } }
+    },
+    "Face the phone, then turn 45 degrees to your right and hold still with arms out.": {
+      "localizations": { "tr": { "stringUnit": { "state": "translated", "value": "Telefona dön, sonra 45 derece sağa dön ve kolların açıkken sabit dur." } } }
+    },
+    "Face the phone, then turn 45 degrees to your left and hold still with arms out.": {
+      "localizations": { "tr": { "stringUnit": { "state": "translated", "value": "Telefona dön, sonra 45 derece sola dön ve kolların açıkken sabit dur." } } }
+    },
+    "Couldn't confirm this angle. Return to the front and try again.": {
+      "localizations": { "tr": { "stringUnit": { "state": "translated", "value": "Bu açıyı doğrulayamadık. Telefona dönüp tekrar dene." } } }
+    },
+    "Retry this angle": {
+      "localizations": { "tr": { "stringUnit": { "state": "translated", "value": "Bu açıyı tekrar çek" } } }
+    },
+    "Restart scan": {
+      "localizations": { "tr": { "stringUnit": { "state": "translated", "value": "Taramayı baştan başlat" } } }
+    },
+    "Garment minus body · 95%% estimate %@ to %@ cm": {
+      "localizations": { "tr": { "stringUnit": { "state": "translated", "value": "Ürün eksi vücut · %%95 tahmini aralık %@ ile %@ cm" } } }
+    },
     "Home": {
       "localizations": {
         "tr": {

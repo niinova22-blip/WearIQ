@@ -6,6 +6,7 @@ import WearIQCore
 @Observable
 final class MeasurementReviewModel {
     private(set) var profile: BodyProfile
+    let calibration: TapeCalibration
 
     /// Display order on the review screen.
     static let order: [BodyDimension] = [
@@ -23,7 +24,8 @@ final class MeasurementReviewModel {
         .calf: 25...60, .ankle: 16...35,
     ]
 
-    init(profile: BodyProfile) {
+    init(profile: BodyProfile, personID: UUID? = nil) {
+        calibration = TapeCalibration(personID: personID)
         self.profile = profile
     }
 
@@ -37,7 +39,7 @@ final class MeasurementReviewModel {
     func setManual(_ d: BodyDimension, cm: Double) throws {
         if let range = Self.validRange[d], !range.contains(cm) { throw EditError.outOfRange(range) }
         // A tape value over a scanned one teaches later scans this person's offset.
-        if let old = profile[d], old.source == .scan { TapeCalibration.record(d, scanned: old.cm, tape: cm) }
+        if let old = profile[d], old.source == .scan { calibration.record(d, scanned: old.cm, tape: cm) }
         profile[d] = .manual(cm)
         profile.assessments?[d] = MeasurementAssessment(.manual(cm))
     }

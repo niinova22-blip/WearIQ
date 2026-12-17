@@ -31,9 +31,16 @@ public enum HTMLSizeTables {
 
     static func tables(in html: String) -> [[[String]]] {
         matches(#"<table\b[^>]*>(.*?)</table>"#, in: html).map { table in
-            matches(#"<tr\b[^>]*>(.*?)</tr>"#, in: table).map { row in
+            var rows = matches(#"<tr\b[^>]*>(.*?)</tr>"#, in: table).map { row in
                 matches(#"<t[hd]\b[^>]*>(.*?)</t[hd]>"#, in: row).map(cellText)
             }.filter { !$0.isEmpty }
+            // A caption belongs to this table only. Read its basis and units before
+            // applying any flat-lay heuristics to the numeric values.
+            if let caption = matches(#"<caption\b[^>]*>(.*?)</caption>"#, in: table).first.map(cellText),
+               SizeChartParser.chartKind(SizeChartParser.fold(caption)) != nil {
+                rows.insert([caption], at: 0)
+            }
+            return rows
         }
     }
 

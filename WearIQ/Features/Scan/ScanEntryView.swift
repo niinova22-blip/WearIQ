@@ -7,7 +7,9 @@ import WearIQCore
 /// or manual entry. Every route ends in a `GarmentDraft` the user can complete.
 struct ScanEntryView: View {
     @State private var linkText = ""
-    @State private var loadingLink = false
+    @State private var linkTask: Task<Void, Never>?
+    private var loadingLink: Bool { linkTask != nil }
+    @FocusState private var editingLink: Bool
     @State private var linkError: String?
     @State private var failedLinkURL: URL?
     @State private var showBarcode = false
@@ -45,6 +47,7 @@ struct ScanEntryView: View {
                     photoTile
                     quickTile
                 }
+                .disabled(loadingLink || readingPhoto || lookingUpBarcode)
                 statusMessages
                 safariTip
             }
@@ -73,6 +76,7 @@ struct ScanEntryView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { clipboardHasLink = UIPasteboard.general.hasURLs }
         }
+        .onDisappear { cancelLink() }
         .onChange(of: container.pendingProductLink) { _, _ in checkSharedLink() }
     }
 
@@ -83,7 +87,7 @@ struct ScanEntryView: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             Text("Will it fit you?")
                 .font(.system(.title2, design: .rounded, weight: .bold))
-            Text("Paste the link of any garment from any store.")
+            Text("Paste a product link to check its cut, fabric and size chart.")
                 .font(.subheadline)
                 .opacity(0.85)
             if clipboardHasLink, linkText.isEmpty, !loadingLink {
@@ -91,7 +95,7 @@ struct ScanEntryView: View {
                     guard let s = strings.first else { return }
                     clipboardHasLink = false
                     linkText = s
-                    Task { await loadLink() }
+                    startLink()
                 }
                 .buttonBorderShape(.capsule)
                 .tint(.white)
@@ -100,21 +104,33 @@ struct ScanEntryView: View {
             HStack(spacing: Theme.Spacing.s) {
                 Image(systemName: "link").foregroundStyle(.secondary)
                 TextField("https://…", text: $linkText)
+                    .focused($editingLink)
+                    .disabled(loadingLink)
+                    .submitLabel(.go)
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .onSubmit { Task { await loadLink() } }
+                    .onSubmit { startLink() }
                     .foregroundStyle(.primary)
+                if !linkText.isEmpty && !loadingLink {
+                    Button { linkText = "" } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Clear link")
+                }
             }
+            .foregroundStyle(Color.primary)
+            .onChange(of: linkText) { _, _ in linkError = nil; failedLinkURL = nil }
             .padding(.horizontal, 14)
             .frame(minHeight: 48)
             .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             Button {
-                Task { await loadLink() }
+                if loadingLink { cancelLink() } else { startLink() }
             } label: {
                 Group {
                     if loadingLink {
-                        HStack { ProgressView().tint(Theme.plum); Text("Reading the product…") }
+                        Label("Cancel", systemImage: "xmark.circle")
                     } else {
                         Text("Check the fit")
                     }
@@ -124,8 +140,14 @@ struct ScanEntryView: View {
                 .foregroundStyle(Theme.plum)
                 .background(.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
-            .disabled(linkText.isEmpty || loadingLink)
+            .disabled(linkText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || readingPhoto || lookingUpBarcode)
             .opacity(linkText.isEmpty ? 0.75 : 1)
+            if loadingLink {
+                HStack {
+                    ProgressView().tint(.white)
+                    Text("Reading sizes, fabric and measurements…").font(.subheadline)
+                }
+            }
             if let linkError {
                 Label(linkError, systemImage: "exclamationmark.triangle.fill")
                     .font(.subheadline)
@@ -260,11 +282,27 @@ struct ScanEntryView: View {
 
     /// A link shared from a store app: checked like a pasted one, straight away.
     private func checkSharedLink() {
-        guard let link = container.pendingProductLink, !loadingLink else { return }
+        guard let link = container.pendingProductLink else { return }
+        cancelLink()
         container.pendingProductLink = nil
         route = nil
         linkText = link.absoluteString
-        Task { await loadLink(retries: 1) }
+        startLink(retries: 1)
+    }
+
+    private func cancelLink() {
+        linkTask?.cancel()
+        linkTask = nil
+    }
+
+    private func startLink(retries: Int = 0) {
+        guard linkTask == nil else { return }
+        editingLink = false
+        linkTask = Task { @MainActor in
+            guard !Task.isCancelled else { return }
+            await loadLink(retries: retries)
+            if !Task.isCancelled { linkTask = nil }
+        }
     }
 
     /// `retries`: a shared link arrives while the app is still waking up, when the first
@@ -276,10 +314,9 @@ struct ScanEntryView: View {
             linkError = ProductDataError.invalidURL.localizedDescription
             return
         }
-        loadingLink = true
-        defer { loadingLink = false }
         do {
             let lookup = try await productService.product(at: url)
+            try Task.checkCancellation()
             let draft = GarmentDraft(info: lookup.info)
             if let chart = lookup.chart {
                 draft.applyStoreChart(chart, fallbackAudience: profileAudience)
@@ -296,9 +333,10 @@ struct ScanEntryView: View {
         } catch {
             if retries > 0 {
                 try? await Task.sleep(for: .seconds(1.5))
-                loadingLink = false
+                guard !Task.isCancelled else { return }
                 return await loadLink(retries: retries - 1)
             }
+            guard !Task.isCancelled else { return }
             failedLinkURL = url
             linkError = error.localizedDescription
         }

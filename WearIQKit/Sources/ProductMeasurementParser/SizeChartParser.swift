@@ -53,6 +53,29 @@ public struct ParsedSizeChart: Equatable, Sendable {
 }
 
 extension ParsedSizeChart {
+    /// Stamp the final, filtered cells before the parser's warnings are discarded.
+    public func attributedSizes(property: SizeChartSection.StructuredProperty? = nil) -> [SizeEntry] {
+        sizes.map { size in
+            var row = size
+            var origins: [GarmentDimension: SizeEntry.Origin] = [:]
+            for dimension in size.values.keys {
+                if warnings.contains(.standardChartUsed) {
+                    origins[dimension] = .statistical
+                } else if basis(for: dimension) == .flatLay {
+                    origins[dimension] = .flatWidth
+                } else {
+                    origins[dimension] = switch property {
+                    case .hasMeasurement: .declaredGarment
+                    case .suggestedMeasurement: .suggestedBody
+                    case nil: .chart
+                    }
+                }
+            }
+            row.origins = origins
+            return row
+        }
+    }
+
     /// The chart without `dimensions`, each marked as suspended: told two ways, so not
     /// told. Sizes left with nothing are dropped by the plausibility check.
     public func suspending(_ dimensions: Set<GarmentDimension>) -> ParsedSizeChart {
@@ -85,16 +108,18 @@ extension ParsedSizeChart {
 
     /// Store charts follow different conventions; this normalises the common ones.
     /// - Flat-lay charts give half girths: a 52 cm "chest" can only be half of a garment,
-    ///   and one clearly halved girth means the whole table uses that convention.
+    ///   unless the source explicitly identifies the body or already reports full girths.
     /// - Widths that no adult garment has are a different measurement under the same name.
-    public func plausibilityChecked() -> ParsedSizeChart {
+    public func plausibilityChecked(inferHalfGirths: Bool = true) -> ParsedSizeChart {
         var chart = self
         let limits: [(GarmentDimension, Double)] = [(.chest, 70), (.waist, 55), (.hip, 65), (.thigh, 40)]
-        let isHalf = limits.contains { dim, limit in
-            chart.sizes.compactMap { $0.values[dim]?.cm }.max().map { $0 < limit } ?? false
+        let isHalf = inferHalfGirths && chart.kind != .body && limits.contains { dim, limit in
+            guard !chart.warnings.contains(.halfMeasurementsDoubled(dim)) else { return false }
+            return chart.sizes.compactMap { $0.values[dim]?.cm }.max().map { $0 < limit } ?? false
         }
         if isHalf {
             for (dim, _) in limits where chart.sizes.contains(where: { $0.values[dim] != nil }) {
+                guard !chart.warnings.contains(.halfMeasurementsDoubled(dim)) else { continue }
                 for i in chart.sizes.indices {
                     if let v = chart.sizes[i].values[dim] {
                         chart.sizes[i].values[dim] = MeasuredValue(cm: v.cm * 2, uncertaintyCm: v.uncertaintyCm * 2, source: v.source)
@@ -102,8 +127,6 @@ extension ParsedSizeChart {
                 }
                 chart.warnings.append(.halfMeasurementsDoubled(dim))
             }
-            chart.kind = .garment
-            chart.warnings.removeAll { $0 == .chartKindUnknown }
         }
         // A leg opening is a garment's width round the hem: a skinny jean's is 28–32 cm
         // round, a wide leg's 50–60; a chart whose widest is under 26 gives it flat.
@@ -115,6 +138,13 @@ extension ParsedSizeChart {
                 }
             }
             chart.warnings.append(.halfMeasurementsDoubled(.legOpening))
+        }
+        if chart.kind == nil, chart.warnings.contains(where: {
+            if case .halfMeasurementsDoubled = $0 { return true }
+            return false
+        }) {
+            chart.kind = .garment
+            chart.warnings.removeAll { $0 == .chartKindUnknown }
         }
         let minimum: [GarmentDimension: Double] = [.shoulderWidth: 25, .sleeveLength: 15, .bodyLength: 30, .inseam: 30, .outseam: 50,
                                                     .legOpening: 18, .frontRise: 15]
@@ -215,9 +245,15 @@ public struct SizeChartParser: Sendable {
                 continue
             }
 
-            let isHalf = Self.containsAny(lineLower, ["1/2", "½", "yarim", "half", "across", "en "]) && Self.isGirth(dim)
-            if isHalf { warnings.append(.halfMeasurementsDoubled(dim)) }
-            let factor = (unit == .inch ? 2.54 : 1) * (isHalf ? 2 : 1)
+            let isHalf = Self.containsAny(lineLower, ["1/2", "½", "yarim", "half", "across"])
+                || lineLower.range(of: #"\ben\b"#, options: .regularExpression) != nil
+            let doubleWidth = isHalf && Self.isGirth(dim)
+            if doubleWidth && kind == .body {
+                conflicting.insert(dim)
+                continue
+            }
+            if doubleWidth { warnings.append(.halfMeasurementsDoubled(dim)) }
+            let factor = (unit == .inch ? 2.54 : 1) * (doubleWidth ? 2 : 1)
 
             for (i, v) in values.enumerated() {
                 let value = MeasuredValue(cm: v.mid * factor, uncertaintyCm: max(v.halfRange * factor, 0.5 * factor),

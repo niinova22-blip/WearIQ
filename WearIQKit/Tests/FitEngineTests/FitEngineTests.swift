@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import FitEngine
 import WearIQCore
@@ -152,6 +153,80 @@ private let regularShirt = shirt([
 }
 
 @Suite struct Uncertainty {
+    @Test func uncertaintyIsDirectional() throws {
+        var garment = regularShirt
+        garment.sizes[1].values[.chest] = m(108.9, 16)
+        let analysis = FitEngine().analyze(body: body, garment: garment)
+        let chest = try #require(analysis.sizes[1].region(.chest))
+        let below = try #require(chest.probabilityBelowRange)
+        let above = try #require(chest.probabilityAboveRange)
+        let ideal = try #require(chest.probabilityIdeal)
+        #expect(abs(below + above + ideal - 1) < 1e-10)
+        #expect(ideal < 0.2)
+        #expect(below > 0.5 && below < 0.51)
+        #expect(chest.confidence == .low)
+        #expect(chest.estimatedOffsetCm == nil)
+    }
+
+    @Test func physicalEaseCombinesBothErrorsAndDoesNotLeakIntoBodyCharts() throws {
+        var person = body
+        person[.chest] = m(100, 3)
+        var garment = regularShirt
+        garment.sizes[1].values[.chest] = m(112, 4)
+        let analysis = FitEngine().analyze(body: person, garment: garment)
+        let interval = try #require(analysis.sizes[1].region(.chest)?.easeInterval95Cm)
+        #expect(abs(interval.lowerBound - 2.2) < 1e-9)
+        #expect(abs(interval.upperBound - 21.8) < 1e-9)
+        let encoded = try JSONEncoder().encode(analysis)
+        #expect(try JSONDecoder().decode(FitAnalysis.self, from: encoded) == analysis)
+        garment.chartKind = .body
+        let guide = FitEngine().analyze(body: person, garment: garment)
+        #expect(guide.sizes[1].region(.chest)?.easeInterval95Cm == nil)
+    }
+
+    @Test func exactBoundaryIsInclusiveWithoutNoise() {
+        var person = body
+        person[.chest] = m(100, 0)
+        var garment = regularShirt
+        garment.sizes[1].values[.chest] = m(109, 0)
+        let fit = FitEngine().analyze(body: person, garment: garment).sizes[1].region(.chest)
+        #expect(fit?.probabilityIdeal == 1)
+        #expect(fit?.confidence == .high)
+    }
+
+    @Test func missingSleeveDoesNotGiveFreePoints() {
+        var garment = shirt([("S", 107, 46, 65, 73, 104), ("M", 112, 46, 72, 73, 104)])
+        garment.sizes[0].values[.sleeveLength] = nil
+        let analysis = FitEngine().analyze(body: body, garment: garment)
+        #expect(analysis.sizes[0].region(.sleeve)?.missing == .garmentMeasurement)
+        #expect(analysis.sizes[0].region(.sleeve)?.easeCm == nil)
+        #expect(analysis.ranked.first?.label == "M")
+        #expect(analysis.recommendation == .size(label: "M", confidence: .medium))
+    }
+
+    @Test func historyWithoutIntervalsStillLoads() throws {
+        let data = Data(#"{"label":"M","penalty":0,"hasCriticalData":true,"regions":[{"region":"chest","verdict":"ideal","severity":"good","confidence":"high","easeCm":12}]}"#.utf8)
+        let old = try JSONDecoder().decode(SizeFit.self, from: data)
+        let chest = try #require(old.region(.chest))
+        #expect(chest.easeCm == 12)
+        #expect(chest.easeInterval95Cm == nil)
+        #expect(chest.probabilityBelowRange == nil)
+    }
+
+    @Test func invalidValuesAndUnknownSizeDoNotInheritCertainty() {
+        var garment = regularShirt
+        garment.sizes[0].values[.chest] = m(.nan)
+        garment.sizes[2].values[.chest] = m(120, .infinity)
+        let analysis = FitEngine().analyze(body: body, garment: garment)
+        #expect(analysis.recommendation == .size(label: "M", confidence: .medium))
+        #expect(analysis.ranked.count == 1)
+        for size in ["S", "L", "unknown"] {
+            let risk = ReturnRisk.assess(analysis, size: size, category: .shirt, productName: nil)
+            #expect(risk.level == .high)
+            #expect(risk.reasons.contains(.insufficientData))
+        }
+    }
+
     @Test func largeBodyUncertaintyLowersRegionConfidence() {
         var fuzzy = body
         fuzzy[.chest] = MeasuredValue(cm: 100, uncertaintyCm: 6, source: .scan)
@@ -263,5 +338,6 @@ private let regularShirt = shirt([
         let a = FitEngine().analyze(body: body, garment: g)
         #expect(a.sizes[0].region(.chest)?.verdict == .tight)
         #expect(a.recommendedSize?.label == "M")
+        #expect(a.ranked.first?.label == "M")
     }
 }

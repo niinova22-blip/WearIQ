@@ -86,6 +86,13 @@ public struct ReturnRisk: Sendable, Equatable {
         if analysis.noSizeFits != nil { raise(.high, .noSizeFits) }
         if analysis.fromEstimates == true { raise(.medium, .fromEstimates) }
 
+        // A different size does not inherit the recommendation's certainty.
+        if chosen != nil, chosenFit?.hasCriticalData != true {
+            raise(.high, .insufficientData)
+        } else if chosen != recommended, let odds = criticalOdds, odds < 0.6 {
+            raise(.high, .lowConfidence)
+        }
+
         if let fit = chosenFit {
             for region in fit.regions where region.missing == nil {
                 switch region.severity {

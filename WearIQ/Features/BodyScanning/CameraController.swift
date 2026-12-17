@@ -1,4 +1,5 @@
 import AVFoundation
+import BodyMeasurementEngine
 import CoreImage
 import UIKit
 
@@ -61,10 +62,21 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
     }
 
     /// Current frame as an upright still image.
-    func captureStill() -> CGImage? {
-        guard let buffer = lock.withLock({ latestBuffer }) else { return nil }
+    func captureStill(checkQuality: Bool = false) -> CGImage? {
+        guard let buffer = lock.withLock({ latestBuffer }),
+              !checkQuality || Self.qualityIssue(buffer) == nil else { return nil }
         let image = CIImage(cvPixelBuffer: buffer)
         return ciContext.createCGImage(image, from: image.extent)
+    }
+
+    nonisolated static func qualityIssue(_ buffer: CVPixelBuffer) -> FrameQuality? {
+        guard CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA,
+              CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return nil }
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
+        let pixels = UnsafeRawBufferPointer(start: base, count: CVPixelBufferGetDataSize(buffer))
+        return FrameQuality.issue(bgra: pixels, width: CVPixelBufferGetWidth(buffer),
+                                  height: CVPixelBufferGetHeight(buffer), bytesPerRow: CVPixelBufferGetBytesPerRow(buffer))
     }
 
     private func configure(position: AVCaptureDevice.Position) throws {

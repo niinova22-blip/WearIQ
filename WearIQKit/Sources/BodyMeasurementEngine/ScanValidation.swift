@@ -25,10 +25,34 @@ public enum ScanValidation {
             self.subject = subject; self.group = group; self.dimension = dimension
             self.scanned = scanned; self.low = low; self.high = high; self.tape = tape; self.system = system
         }
+
+        fileprivate var validReference: Bool {
+            !subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+            !group.isEmpty && !system.isEmpty && tape.isFinite && tape > 0
+        }
+
+        fileprivate var signedError: Double? {
+            guard validReference, let scanned, scanned.isFinite, scanned > 0 else { return nil }
+            return scanned - tape
+        }
+
+        fileprivate var validRange: Bool {
+            guard let low, let high, let scanned else { return false }
+            return low.isFinite && high.isFinite && low <= scanned && scanned <= high
+        }
     }
 
     public struct Score: Equatable, Sendable {
+        /// Attempts with a usable reference. Legacy nonoptional error fields are
+        /// placeholders when measuredCount is zero. Suppress them in reports.
         public var count: Int
+        public var measuredCount: Int
+        public var measuredPeople: Int
+        public var rmse: Double?
+        public var maximumAbsoluteError: Double?
+        /// Approximate 95% confidence interval of scan-weighted MAE, with repeated
+        /// scans clustered by person. Omitted below 30 independent subjects.
+        public var maeInterval95: ClosedRange<Double>?
         public var meanAbsoluteError: Double
         public var medianAbsoluteError: Double
         /// Mean of |scan − tape| / tape, per cent.
@@ -41,6 +65,8 @@ public enum ScanValidation {
         /// Mean absolute difference between repeat scans of the same person, or nil
         /// without repeats.
         public var repeatability: Double?
+        /// Pooled within-person standard deviation, cm.
+        public var repeatSD: Double?
         /// Share of scans without a value.
         public var failureRate: Double
         /// Share of stated ranges holding the tape value, or nil without ranges.
@@ -54,11 +80,13 @@ public enum ScanValidation {
     }
 
     public static func score(_ records: [Record]) -> [Key: Score] {
-        Dictionary(grouping: records) { Key(group: $0.group, dimension: $0.dimension, system: $0.system) }.mapValues(score(group:))
+        Dictionary(grouping: records.filter(\.validReference)) {
+            Key(group: $0.group, dimension: $0.dimension, system: $0.system)
+        }.mapValues(score(group:))
     }
 
     static func score(group records: [Record]) -> Score {
-        let measured = records.compactMap { r in r.scanned.map { (r, $0 - r.tape) } }
+        let measured = records.compactMap { r in r.signedError.map { (r, $0) } }
         let errors = measured.map(\.1)
         let n = Double(max(errors.count, 1))
         let bias = errors.reduce(0, +) / n
@@ -66,20 +94,47 @@ public enum ScanValidation {
         let sd = errors.count > 1
             ? (errors.reduce(0) { $0 + ($1 - bias) * ($1 - bias) } / Double(errors.count - 1)).squareRoot() : 0
         let sorted = errors.map(abs).sorted()
-        let p95 = sorted.isEmpty ? 0 : sorted[min(sorted.count - 1, Int((Double(sorted.count) * 0.95).rounded(.down)))]
+        let p95 = sorted.isEmpty ? 0 : sorted[Int(ceil(n * 0.95)) - 1]
         let median = sorted.isEmpty ? 0 : sorted.count % 2 == 1 ? sorted[sorted.count / 2]
             : (sorted[sorted.count / 2 - 1] + sorted[sorted.count / 2]) / 2
-        let percent = measured.reduce(0) { $0 + abs($1.1) / max($1.0.tape, 1) } / n * 100
-        var diffs: [Double] = []
-        for (_, scans) in Dictionary(grouping: measured, by: { $0.0.subject }) where scans.count > 1 {
-            let values = scans.compactMap(\.0.scanned)
-            for i in values.indices { for j in values.indices where j > i { diffs.append(abs(values[i] - values[j])) } }
+        let percent = measured.reduce(0) { $0 + abs($1.1) / $1.0.tape } / n * 100
+        let people = Dictionary(grouping: measured, by: { $0.0.subject })
+        var squaredClusterResiduals = 0.0
+        var withinSum = 0.0
+        var pairSum = 0.0
+        var pairs = 0
+        for subject in people.keys.sorted() {
+            guard let scans = people[subject] else { continue }
+            let residual = scans.reduce(0.0) { $0 + (abs($1.1) - mae) }
+            squaredClusterResiduals += residual * residual
+            guard scans.count > 1 else { continue }
+            let values = scans.compactMap(\.0.scanned).sorted()
+            let mean = values.reduce(0, +) / Double(values.count)
+            // Each adjacent gap contributes to every pair straddling it.
+            for (i, value) in values.enumerated() {
+                withinSum += (value - mean) * (value - mean)
+                if i > 0 { pairSum += (value - values[i - 1]) * Double(i * (values.count - i)) }
+                pairs += i
+            }
         }
-        let ranged = measured.filter { $0.0.low != nil && $0.0.high != nil }
+        var interval: ClosedRange<Double>?
+        if people.count >= 30 {
+            let m = Double(people.count)
+            let se = sqrt(squaredClusterResiduals * m / (m - 1)) / n
+            if mae.isFinite && se.isFinite {
+                interval = max(0, mae - 1.96 * se)...(mae + 1.96 * se)
+            }
+        }
+        let degrees = measured.count - people.count
+        let ranged = measured.filter { $0.0.validRange }
         let covered = ranged.filter { $0.0.low! <= $0.0.tape && $0.0.tape <= $0.0.high! }.count
-        return Score(count: records.count, meanAbsoluteError: mae, medianAbsoluteError: median, meanPercentError: percent,
+        let rmse = errors.isEmpty ? nil : sqrt(errors.reduce(0.0) { $0 + $1 * $1 } / n)
+        return Score(count: records.count, measuredCount: measured.count, measuredPeople: people.count,
+                     rmse: rmse, maximumAbsoluteError: sorted.last, maeInterval95: interval,
+                     meanAbsoluteError: mae, medianAbsoluteError: median, meanPercentError: percent,
                      bias: bias, errorSD: sd, p95: p95,
-                     repeatability: diffs.isEmpty ? nil : diffs.reduce(0, +) / Double(diffs.count),
+                     repeatability: pairs == 0 ? nil : pairSum / Double(pairs),
+                     repeatSD: degrees == 0 ? nil : sqrt(withinSum / Double(degrees)),
                      failureRate: Double(records.count - measured.count) / Double(max(records.count, 1)),
                      coverage: ranged.isEmpty ? nil : Double(covered) / Double(ranged.count))
     }
@@ -88,13 +143,58 @@ public enum ScanValidation {
     /// `subject,group,dimension,scanned,low,high,tape[,system]` (empty `scanned`, `low`,
     /// `high` allowed; `dimension` as in `BodyDimension`; `system` defaults to "current").
     public static func records(csv: String) -> [Record] {
-        csv.split(whereSeparator: \.isNewline).dropFirst().compactMap { line in
+        let lines = csv.split(whereSeparator: \.isNewline)
+        // A file with partitions must never fall through to the pooled legacy path.
+        if let header = lines.first, header.split(separator: ",").contains(where: {
+            $0.trimmingCharacters(in: .whitespaces).lowercased() == "split"
+        }) {
+            return (try? heldOutRecords(csv: csv)) ?? []
+        }
+        return lines.dropFirst().compactMap { line in
             let f = line.split(separator: ",", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
             guard f.count >= 7, let d = BodyDimension(rawValue: f[2]), let tape = Double(f[6]) else { return nil }
             return Record(subject: f[0], group: f[1], dimension: d, scanned: Double(f[3]),
                           low: Double(f[4]), high: Double(f[5]), tape: tape,
                           system: f.count > 7 && !f[7].isEmpty ? f[7] : "current")
         }
+    }
+
+    /// Strict evaluation import. Keep all participants in the manifest, including
+    /// those used to tune the engine, so cross-split leakage can be detected.
+    public enum ImportError: Error, Equatable {
+        case invalidHeader, invalidRow(Int), mixedSplits(Int), noTestRows
+    }
+
+    public static func heldOutRecords(csv: String) throws -> [Record] {
+        let lines = csv.trimmingCharacters(in: CharacterSet(charactersIn: "\u{FEFF}"))
+            .split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        guard lines.first == "subject,group,dimension,scanned,low,high,tape,system,split" else {
+            throw ImportError.invalidHeader
+        }
+        var assignment: [String: String] = [:]
+        var test: [Record] = []
+        for (index, line) in lines.enumerated().dropFirst() where !line.isEmpty {
+            let fields = line.split(separator: ",", omittingEmptySubsequences: false)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+            guard fields.count == 9, !line.contains("\""),
+                  let dimension = BodyDimension(rawValue: fields[2]),
+                  let tape = Double(fields[6]), ["train", "validation", "test"].contains(fields[8])
+            else { throw ImportError.invalidRow(index + 1) }
+            let subject = fields[0].lowercased()
+            let row = Record(subject: subject, group: fields[1], dimension: dimension,
+                             scanned: Double(fields[3]), low: Double(fields[4]), high: Double(fields[5]),
+                             tape: tape, system: fields[7])
+            let noRange = fields[4].isEmpty && fields[5].isEmpty
+            guard row.validReference, fields[3].isEmpty || row.signedError != nil,
+                  noRange || row.validRange else { throw ImportError.invalidRow(index + 1) }
+            if let previous = assignment[subject], previous != fields[8] {
+                throw ImportError.mixedSplits(index + 1)
+            }
+            assignment[subject] = fields[8]
+            if fields[8] == "test" { test.append(row) }
+        }
+        guard !test.isEmpty else { throw ImportError.noTestRows }
+        return test
     }
 
     // MARK: Two systems on the same people
@@ -131,7 +231,7 @@ public enum ScanValidation {
             func perPerson(_ system: String) -> [String: (abs: Double, signed: Double)] {
                 let mine = rows.filter { $0.system == system }
                 return Dictionary(grouping: mine, by: \.subject).compactMapValues { scans -> (abs: Double, signed: Double)? in
-                    let errors = scans.compactMap { r in r.scanned.map { $0 - r.tape } }
+                    let errors = scans.compactMap(\.signedError)
                     guard !errors.isEmpty else { return nil }
                     let n = Double(errors.count)
                     return (errors.reduce(0) { $0 + abs($1) } / n, errors.reduce(0, +) / n)

@@ -116,6 +116,17 @@ private struct ValidationResultsSection: View {
                     }
                 }
             }
+            DisclosureGroup("Measurement errors (cm)") {
+                ForEach(ValidationReport.dimensions, id: \.self) { dimension in
+                    ForEach(MeasurementEngineID.allCases, id: \.self) { engine in
+                        if let stats = report.stats[engine]?[dimension] {
+                            Text(Self.metrics(dimension, engine, stats, report.repeatability[engine]?[dimension]))
+                                .font(.caption.monospacedDigit())
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+            }
             VStack(alignment: .leading, spacing: 3) {
                 ForEach(MeasurementEngineID.allCases, id: \.self) { e in
                     let parts = [
@@ -141,6 +152,20 @@ private struct ValidationResultsSection: View {
         } footer: {
             Text("Error: mean absolute difference from the tape (bias in brackets: + reads large). Better: decided only with \(EngineSelection.minimumParticipants)+ people and a clear, consistent difference; otherwise the current engine stays.")
         }
+    }
+
+    static func metrics(_ dimension: BodyDimension, _ engine: MeasurementEngineID,
+                        _ stats: ValidationReport.Stats, _ repeatSD: Double?) -> String {
+        var parts = ["\(dimension.title) · \(engine.rawValue) · n=\(stats.n)",
+                     String(format: "MAE %.2f", stats.meanAbsoluteError)]
+        if let ci = stats.maeInterval95 {
+            parts.append(String(format: "95%% CI %.2f–%.2f", ci.lowerBound, ci.upperBound))
+        }
+        if let rmse = stats.rmse { parts.append(String(format: "RMSE %.2f", rmse)) }
+        if let p95 = stats.p95 { parts.append(String(format: "P95 %.2f", p95)) }
+        parts.append(String(format: "max %.2f", stats.maxAbsoluteError))
+        if let repeatSD { parts.append(String(format: "SDᵣ %.2f", repeatSD)) }
+        return parts.joined(separator: " · ")
     }
 
     static func cm(_ s: ValidationReport.Stats?) -> String {

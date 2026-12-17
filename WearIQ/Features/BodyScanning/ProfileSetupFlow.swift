@@ -59,7 +59,7 @@ struct ProfileSetupFlow: View {
                         startManualEntry()
                     }
                 case let .review(profile):
-                    MeasurementReviewView(profile: profile, onSaved: onFinished)
+                    MeasurementReviewView(profile: profile, personID: personID, onSaved: onFinished)
                 }
             }
         }
@@ -67,7 +67,8 @@ struct ProfileSetupFlow: View {
 
     private var bodyBasics: BodyBasics {
         BodyBasics(heightCm: heightCm, weightKg: weightKg, sex: BodySex(rawValue: sexRaw),
-                   ageYears: ageYears > 0 ? ageYears : nil, attire: attire, previous: profiles.of(personID).first?.profile)
+                   ageYears: ageYears > 0 ? ageYears : nil, attire: attire, previous: profiles.of(personID).first?.profile,
+                   personID: personID)
     }
 
     /// Starts from height/weight estimates so the user corrects values instead of typing all of them.
@@ -88,6 +89,7 @@ struct BodyBasics: Equatable, Sendable {
     /// The last saved profile: its tape and fitted-clothes values help a scan in
     /// everyday clothes.
     var previous: BodyProfile?
+    var personID: UUID?
 
     /// Best estimate without photos: height/weight (and age) statistics.
     func prior() -> [BodyDimension: MeasuredValue] {

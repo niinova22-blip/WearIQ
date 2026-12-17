@@ -88,9 +88,13 @@ public struct ValidationRecord: Codable, Sendable, Identifiable, Equatable {
         engines[engine.rawValue] = Dictionary(uniqueKeysWithValues: values.map { ($0.key.rawValue, $0.value) })
     }
 
-    /// Absolute error of an engine against the tape, cm; nil without both.
+    /// Signed error against an independent reference. A manually copied tape
+    /// value and the entered stature cannot validate the camera.
     public func error(_ engine: MeasurementEngineID, _ d: BodyDimension) -> Double? {
-        guard let t = tape(d), let v = value(engine, d) else { return nil }
+        guard let t = tape(d), t.isFinite, t > 0, let v = value(engine, d),
+              v.cm.isFinite, v.cm > 0, v.provenance != .tape,
+              !(engine == .current && d == .height),
+              !participant.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return v.cm - t
     }
 }
@@ -154,7 +158,7 @@ public struct ValidationReport: Sendable {
     /// The measurements compared, in the order a tailor takes them.
     public static let dimensions: [BodyDimension] = [
         .chest, .waist, .hip, .shoulderWidth, .neck, .upperArm, .forearm, .wrist,
-        .thigh, .calf, .inseam, .armLength, .height,
+        .thigh, .calf, .inseam, .armLength, .torsoLength, .outseam, .height,
     ]
 
     public struct Stats: Sendable, Equatable {
@@ -167,6 +171,9 @@ public struct ValidationReport: Sendable {
         /// Mean signed error: + the engine reads large.
         public var bias: Double
         public var maxAbsoluteError: Double
+        public var rmse: Double?
+        public var p95: Double?
+        public var maeInterval95: ClosedRange<Double>?
     }
 
     /// Per engine and measurement.
@@ -199,28 +206,19 @@ public struct ValidationReport: Sendable {
         var memory: [MeasurementEngineID: Double] = [:]
         for engine in MeasurementEngineID.allCases {
             for d in Self.dimensions {
-                let errors = real.compactMap { r -> (Double, Double)? in
-                    guard let e = r.error(engine, d), let t = r.tape(d), t > 0 else { return nil }
-                    return (e, t)
+                let rows = real.compactMap { r -> ScanValidation.Record? in
+                    guard r.error(engine, d) != nil, let tape = r.tape(d) else { return nil }
+                    return .init(subject: r.participant, group: "all", dimension: d,
+                                 scanned: r.value(engine, d)?.cm, tape: tape, system: engine.rawValue)
                 }
-                guard !errors.isEmpty else { continue }
-                let abs = errors.map { Swift.abs($0.0) }.sorted()
+                guard !rows.isEmpty else { continue }
+                let score = ScanValidation.score(group: rows)
                 stats[engine, default: [:]][d] = Stats(
-                    n: errors.count,
-                    meanAbsoluteError: abs.reduce(0, +) / Double(abs.count),
-                    medianAbsoluteError: abs.count % 2 == 1 ? abs[abs.count / 2] : (abs[abs.count / 2 - 1] + abs[abs.count / 2]) / 2,
-                    meanPercentError: errors.map { Swift.abs($0.0) / $0.1 * 100 }.reduce(0, +) / Double(errors.count),
-                    bias: errors.map(\.0).reduce(0, +) / Double(errors.count),
-                    maxAbsoluteError: abs.last ?? 0)
-                // Within-participant spread, pooled: sqrt of the mean within-person variance.
-                let byPerson = Dictionary(grouping: real.compactMap { r in r.value(engine, d).map { (r.participant, $0.cm) } }, by: \.0)
-                let variances = byPerson.values.filter { $0.count >= 2 }.map { group -> Double in
-                    let v = group.map(\.1), m = v.reduce(0, +) / Double(v.count)
-                    return v.map { ($0 - m) * ($0 - m) }.reduce(0, +) / Double(v.count - 1)
-                }
-                if !variances.isEmpty {
-                    repeatability[engine, default: [:]][d] = (variances.reduce(0, +) / Double(variances.count)).squareRoot()
-                }
+                    n: score.measuredCount, meanAbsoluteError: score.meanAbsoluteError,
+                    medianAbsoluteError: score.medianAbsoluteError, meanPercentError: score.meanPercentError,
+                    bias: score.bias, maxAbsoluteError: score.maximumAbsoluteError ?? 0,
+                    rmse: score.rmse, p95: score.p95, maeInterval95: score.maeInterval95)
+                repeatability[engine, default: [:]][d] = score.repeatSD
             }
             let ran = real.filter { $0.engines[engine.rawValue] != nil || $0.failedEngines.contains(engine.rawValue) }
             if !ran.isEmpty {

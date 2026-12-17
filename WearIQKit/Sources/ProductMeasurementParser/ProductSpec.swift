@@ -17,12 +17,14 @@ public enum ProductSpec {
         guard let category = info.category else { return nil }
         var fit = info.fitStyle ?? .regular
         var chart: ParsedSizeChart?
+        var property: SizeChartSection.StructuredProperty?
         var source = Source.store
         let audience = info.audience ?? fallbackAudience
         if !info.sizeChartSections.isEmpty {
             let section = SizeTableReader.best(info.sizeChartSections, fit: info.fitStyle, category: category,
                                                audience: audience) ?? info.sizeChartSections[0]
             chart = section.chart
+            property = section.structuredProperty
             if let f = section.fitStyle { fit = f }
             // Narrower than any body its labels are for: typical measurements for its sizes.
             if StandardSizeCharts.implausiblyNarrow(section.chart, category: category, audience: audience) {
@@ -39,7 +41,7 @@ public enum ProductSpec {
         let critical: GarmentDimension = category.isBottom ? .waist : .chest
         guard chart.sizes.contains(where: { $0.values[critical] != nil }) else { return nil }
         let spec = GarmentSpec(category: category, fitStyle: fit, stretch: info.stretch ?? .none, chartKind: kind,
-                               sizes: SizeOrder.sorted(chart.sizes),
+                               sizes: SizeOrder.sorted(chart.attributedSizes(property: source == .store ? property : nil)),
                                legCut: category == .pants || category == .shorts ? info.legCut : nil)
         return (spec, source)
     }

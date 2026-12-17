@@ -148,7 +148,7 @@ struct ProfileView: View {
         .fullScreenCover(isPresented: .constant(DemoMode.opensBody)) { NavigationStack { AvatarEditorView() } }
         #endif
         .navigationDestination(item: $editing) { profile in
-            MeasurementReviewView(profile: profile) { editing = nil }
+            MeasurementReviewView(profile: profile, personID: container.activePersonID) { editing = nil }
         }
         .sheet(isPresented: $showPaywall) { PaywallView() }
         .fullScreenCover(isPresented: $showRescan) {

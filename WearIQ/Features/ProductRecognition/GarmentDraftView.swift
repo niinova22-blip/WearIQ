@@ -4,6 +4,19 @@ import ProductMeasurementParser
 import SwiftUI
 import WearIQCore
 
+private extension SizeEntry.Origin {
+    var label: String {
+        switch self {
+        case .declaredGarment: String(localized: "Retailer’s garment measurement")
+        case .suggestedBody: String(localized: "Suggested body measurement")
+        case .chart: String(localized: "Read from size chart")
+        case .flatWidth: String(localized: "Calculated from flat width")
+        case .statistical: String(localized: "Statistical estimate")
+        case .entered: String(localized: "Entered manually")
+        }
+    }
+}
+
 struct GarmentDraftView: View {
     @Environment(AppContainer.self) private var container
     @Bindable var draft: GarmentDraft
@@ -212,7 +225,12 @@ struct GarmentDraftView: View {
                 Section {
                     ForEach(GarmentDraft.dimensions(for: category), id: \.self) { dim in
                         HStack {
-                            Text(dim.title)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(dim.title)
+                                if let origin = size.origins?[dim] {
+                                    Text(origin.label).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
                             Spacer()
                             TextField("—", value: Binding<Double?>(
                                 get: { draft.sizes.indices.contains(index) ? draft.sizes[index].values[dim]?.cm : nil },

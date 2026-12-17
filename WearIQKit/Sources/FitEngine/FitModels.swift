@@ -21,7 +21,7 @@ public struct RegionFit: Codable, Hashable, Sendable {
     public var verdict: FitVerdict
     public var severity: FitSeverity
     /// How far outside the comfortable range the garment is, as an uncertainty band
-    /// (e.g. 2...3 → "about 2–3 cm long"). `nil` when ideal or no data.
+    /// (e.g. 2...3 → "about 2–3 cm long"). Omitted if the direction is uncertain.
     public var estimatedOffsetCm: ClosedRange<Double>?
     /// Probability (0–1) that this region actually falls in the comfortable range,
     /// given body and garment measurement uncertainty.
@@ -35,6 +35,13 @@ public struct RegionFit: Codable, Hashable, Sendable {
     /// Garment minus body for this region, cm (for a body chart, the size's body minus
     /// yours). Nil without data and in analyses saved before it was kept.
     public var easeCm: Double?
+    /// Signed garment minus body, assuming independent normal measurement errors.
+    /// Body size guides and older analyses have no physical garment interval.
+    public var easeInterval95Cm: ClosedRange<Double>?
+    /// Chances of being below and above the desired range, respectively.
+    /// As with probabilityIdeal, these describe the model, not observed returns.
+    public var probabilityBelowRange: Double?
+    public var probabilityAboveRange: Double?
     /// Outside the cut's own range but within what an everyday fit has there: a relaxed
     /// tee in a size with a regular tee's room is closer than its cut, not tight; a slim
     /// shirt with a regular one's room is roomier than its cut, not loose. The verdict is
@@ -60,9 +67,13 @@ public struct RegionFit: Codable, Hashable, Sendable {
 public struct SizeFit: Codable, Hashable, Sendable {
     public var label: String
     public var regions: [RegionFit]
-    /// Lower is better. Expected penalty integrated over measurement uncertainty.
+    /// Lower is better. Expected penalty integrated over measurement uncertainty,
+    /// with neutral costs for optional measurements absent in some sizes.
     public var penalty: Double
     public var hasCriticalData: Bool
+    /// Older analyses only stored the penalty.
+    var criticalMismatch: Bool?
+    var fitsCriticalRegions: Bool { hasCriticalData && criticalMismatch != true }
 
     public init(label: String, regions: [RegionFit], penalty: Double, hasCriticalData: Bool) {
         self.label = label
@@ -101,7 +112,10 @@ public struct FitAnalysis: Codable, Hashable, Sendable {
 
     /// Sizes ordered from best to worst; the alternatives list on the result screen.
     public var ranked: [SizeFit] {
-        sizes.filter(\.hasCriticalData).sorted { $0.penalty < $1.penalty }
+        sizes.filter(\.hasCriticalData).sorted {
+            if $0.fitsCriticalRegions != $1.fitsCriticalRegions { return $0.fitsCriticalRegions }
+            return $0.penalty < $1.penalty
+        }
     }
 
     public var recommendedSize: SizeFit? {

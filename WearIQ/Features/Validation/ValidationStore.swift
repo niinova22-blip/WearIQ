@@ -21,6 +21,7 @@ final class ValidationStore {
     }
 
     private(set) var records: [ValidationRecord] = []
+    private(set) var generation = UUID()
 
     private init() { load() }
 
@@ -36,8 +37,15 @@ final class ValidationStore {
 
     /// "Delete all my data": every validation record, tape values included.
     static func eraseAll() {
+        shared.generation = UUID()
         shared.records = []
         try? FileManager.default.removeItem(at: url)
+        let temporary = URL.temporaryDirectory
+        for item in (try? FileManager.default.contentsOfDirectory(at: temporary, includingPropertiesForKeys: nil)) ?? [] {
+            if item.lastPathComponent.hasPrefix("weariq-validation-"), ["csv", "json"].contains(item.pathExtension) {
+                try? FileManager.default.removeItem(at: item)
+            }
+        }
     }
 
     /// The next free participant code, "P01", "P02"…
@@ -74,7 +82,7 @@ final class ValidationStore {
         let name = "weariq-validation-\(Date().formatted(.iso8601.year().month().day()))." + (csv ? "csv" : "json")
         let url = URL.temporaryDirectory.appending(path: name)
         let data = csv ? Data(ValidationRecord.csv(records).utf8) : (try? JSONEncoder.validation.encode(records))
-        guard let data, (try? data.write(to: url, options: .atomic)) != nil else { return nil }
+        guard let data, (try? data.write(to: url, options: [.atomic, .completeFileProtection])) != nil else { return nil }
         return url
     }
 }

@@ -5,17 +5,8 @@ import BodyScanVision
 import Observation
 import WearIQCore
 
-/// Front photo → guided turn in eight stops → on-device analysis.
-///
-/// The user props the phone up and steps back, so capture is hands-free: once the
-/// pose has been good for a moment a countdown starts, and spoken cues tell the user
-/// what to fix. The front photo gives lengths and shoulder width. Girths come from a
-/// clockwise turn in eight stops 45° apart (see `StationScan`), arms held straight out
-/// to the sides. Each stop has one plain spoken instruction; the outstretched arms show
-/// how far the user has turned (`StopGuide`), so a stop is only taken when the user
-/// stands still in the right place, and they are told to turn further, turn back or
-/// open their arms otherwise. Height/weight statistics are only used to catch failed
-/// detections, never as values. Images and masks live only in memory.
+/// A front photo and one continuous guided turn. The eight sampled views
+/// cross-check the dense fit. Only uncertain views need an extra still.
 @MainActor
 @Observable
 final class BodyScanViewModel {
@@ -38,27 +29,17 @@ final class BodyScanViewModel {
 
     /// What the turn overlay draws.
     struct TurnState: Equatable {
-        /// The stop the user is asked to stand at, 0–7.
+        var countdown: Int?
+        var recording = false
         var station = 0
         var captured: Set<Int> = []
-        var measured: Set<BodyLevel> = []
         /// Latest outline of the person, normalised image coordinates.
         var reading: FrameReading?
-        /// The user is holding still at a new stop; it is about to be captured.
-        var holding = false
-        /// How the user's current position matches the stop, while holding still.
         var fit: StopFit?
         /// Loose clothing seen at the front stop; the turn waits while this is non-empty.
         var clothing: [ClothingCheck.Finding] = []
-        /// Going round again for stops that disagreed with the ones opposite them.
-        var retaking = false
-        /// The stop's stills are being measured.
-        var capturing = false
         /// Edges of the picture the user runs off.
         var cutEdges: StopGuide.Edges = []
-        /// Arm span ratio at the last stop taken or passed: the next one needs a real turn
-        /// from there.
-        var lastRatio: Double?
     }
 
     private(set) var pose: ScanPose = .front
@@ -98,15 +79,23 @@ final class BodyScanViewModel {
     private var frontPose3D: Task<Pose3DReading?, Never>?
     /// The lens looked smudged when checked while positioning (iOS 26).
     private(set) var lensSmudged = false
+    private(set) var qualityHint: String?
+
+    private func usableFrame(_ issue: FrameQuality?) -> Bool {
+        guard let issue else {
+            qualityHint = nil
+            return true
+        }
+        let message = switch issue {
+        case .dark: String(localized: "Add light in front of you.")
+        case .washedOut: String(localized: "Move away from bright backlight.")
+        case .lowDetail: String(localized: "Check focus and stand against a contrasting background.")
+        }
+        qualityHint = message
+        if !audio.isSpeaking, Date().timeIntervalSince(lastHintAt) > 4 { hint(message) }
+        return false
+    }
     private var scan = StationScan()
-    private var stillness: StillnessDetector = {
-        var detector = StillnessDetector()
-        // Standing still with the arms out, people sway a little; a stop shouldn't keep
-        // them waiting for perfect stillness.
-        detector.window = 0.8
-        detector.tolerance = 0.045
-        return detector
-    }()
     /// What the screen shows: changes only once a new verdict has held for a moment, so
     /// a detection flickering between frames doesn't make the screen flicker with it.
     private var shownIssue = Steady<PoseIssue?>(.noPerson)
@@ -116,18 +105,13 @@ final class BodyScanViewModel {
     private var turnStart = Date()
     /// When the first stop of the turn was asked for (retakes don't restart it).
     private var scanBegan = Date()
-    private var stationStart = Date()
     /// Arm span and shoulder separation at the front stop; later stops are judged against them.
     private var spanReference = 1.0
-    private var shoulderReference: Double?
     private var levelFractions: [BodyLevel: Double] = [:]
     /// The user chose to scan in their clothes after the loose-clothing warning.
     private var clothingWarningDismissed = false
     /// What the loose-clothing check saw at the front stop; the measurement uses it.
     private var clothingFindings: [ClothingCheck.Finding] = []
-    /// Stops still to take again after the turn, and whether that was offered already.
-    private var retakeQueue: [Int] = []
-    private var retakesOffered = false
     /// A stop's still is being measured.
     private var capturing = false
     private var lastHintAt = Date.distantPast
@@ -138,8 +122,8 @@ final class BodyScanViewModel {
     /// The filmed turn, and when filming began (nil during the countdown).
     private var recording = TurnRecording()
     private var recordingStarted: Date?
-    /// Arm spans seen during the countdown, for the front view's.
-    private var spans: [Double] = []
+    private var preparation = TurnPreparation()
+    private var introFinished = false
     private var clothingChecked = false
     private var turnProgress = 0.0
     private var lastProgressAt = Date()
@@ -147,6 +131,8 @@ final class BodyScanViewModel {
     /// The side still after the turn: when it was asked for, and its own stillness.
     private var followUpTask: Task<Void, Never>?
     private var followUpStill = StillnessDetector()
+    private var shotID = UUID()
+    private(set) var pendingShot: FollowUpShot?
 
     /// Pose problems are spoken once they have lasted this long, so flickering
     /// detections don't produce a stream of half-finished sentences.
@@ -194,6 +180,7 @@ final class BodyScanViewModel {
     }
 
     func stop() {
+        shotID = UUID()
         countdownTask?.cancel()
         followUpTask?.cancel()
         camera.onFrame = nil
@@ -204,6 +191,8 @@ final class BodyScanViewModel {
     /// The app went to the background: the camera and the voice can't run there (a sound
     /// started then ended the app), so the scan stops where it is.
     func suspend() {
+        shotID = UUID()
+        pendingShot = nil
         guard !suspended else { return }
         suspended = true
         countdownTask?.cancel()
@@ -229,15 +218,15 @@ final class BodyScanViewModel {
     }
 
     func retry() {
+        shotID = UUID()
+        pendingShot = nil
+        qualityHint = nil
         countdownTask?.cancel()
         followUpTask?.cancel()
         front?.cancel()
         front = nil
         scan = StationScan()
-        stillness.reset()
         turn = TurnState()
-        retakeQueue = []
-        retakesOffered = false
         frontResult = nil
         recordingStarted = nil
         clothingFindings = []
@@ -246,6 +235,8 @@ final class BodyScanViewModel {
         turnNext = false
         pose = .front
         goodSince = nil
+        liveReading = nil
+        shownIssue.reset(.noPerson)
         stage = .positioning(.noPerson)
         watchPose()
     }
@@ -259,12 +250,22 @@ final class BodyScanViewModel {
         let fractions = defaultFractions
         camera.frameRate = 5
         camera.onFrame = { [weak self] buffer in
-            let frame = vision.turnFrame(buffer, time: 0)
+            let issue = CameraController.qualityIssue(buffer)
+            let frame = issue == nil ? vision.turnFrame(buffer, time: 0) : nil
             let joints = frame?.joints.mapValues { DetectedJoint($0, confidence: 1) } ?? [:]
             let reading = frame.flatMap { analyzer.reading($0, heightCm: heightCm, levelFractions: fractions) }
             Task { @MainActor in
-                self?.showLive(reading)
-                self?.handle(joints)
+                guard let self, !self.turnNext, !self.suspended else { return }
+                guard self.usableFrame(issue) else {
+                    self.goodSince = nil
+                    if case .countdown = self.stage {
+                        self.countdownTask?.cancel()
+                        self.stage = .positioning(.noPerson)
+                    }
+                    return
+                }
+                self.showLive(reading)
+                self.handle(joints)
             }
         }
     }
@@ -351,12 +352,13 @@ final class BodyScanViewModel {
     }
 
     private func capture() {
-        guard let image = camera.captureStill() else {
+        guard let image = camera.captureStill(checkQuality: true) else {
             stage = .positioning(.noPerson)
             return
         }
         audio.play(.go)
         goodSince = nil
+        turn = TurnState()
         turnNext = true
         camera.onFrame = nil
         stage = .turning(0)
@@ -371,12 +373,14 @@ final class BodyScanViewModel {
         countdownTask = Task { [weak self] in
             do {
                 let result = try await front.value
+                guard !Task.isCancelled else { return }
                 self?.frontResult = result
                 // The sentence above has to end before the countdown.
                 try? await Task.sleep(for: .seconds(1))
                 guard !Task.isCancelled else { return }
                 self?.startStations(result)
             } catch {
+                guard !Task.isCancelled else { return }
                 self?.fail(Self.message(for: error))
             }
         }
@@ -388,7 +392,10 @@ final class BodyScanViewModel {
         scan = StationScan()
         recording = TurnRecording()
         recordingStarted = nil
-        spans = []
+        preparation = TurnPreparation()
+        introFinished = false
+        turnProgress = 0
+        qualityHint = nil
         clothingChecked = basics.attire == .everyday || clothingWarningDismissed
         armsDownSince = nil
         turn = TurnState()
@@ -406,29 +413,39 @@ final class BodyScanViewModel {
         camera.frameRate = 10
         camera.onFrame = { [weak self] buffer in
             let time = Date().timeIntervalSince(start)
-            let reading = vision.turnFrame(buffer, time: time)
-                .flatMap { analyzer.reading($0, heightCm: heightCm, levelFractions: fractions) }
-            Task { @MainActor in self?.handleTurn(reading, time: time) }
+            let issue = CameraController.qualityIssue(buffer)
+            let frame = issue == nil ? vision.turnFrame(buffer, time: time) : nil
+            let reading = frame.flatMap { analyzer.reading($0, heightCm: heightCm, levelFractions: fractions) }
+            Task { @MainActor in
+                guard let self, self.turnStart == start, case .turning = self.stage,
+                      !self.suspended else { return }
+                let usable = self.usableFrame(issue)
+                self.handleTurn(usable ? reading : nil, time: time)
+            }
         }
         stage = .turning(0)
         shownFit.reset(nil)
         countdownTask = Task { [weak self] in
-            // Once the intro has been said: 3, 2, 1, and the turn is filmed.
             while let self, self.audio.isSpeaking, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
-            for n in stride(from: 3, through: 1, by: -1) {
-                guard let self, !Task.isCancelled else { return }
-                self.audio.play(.tick)
-                self.audio.say("\(n)", priority: .high)
-                try? await Task.sleep(for: .seconds(1))
-            }
             guard let self, !Task.isCancelled, case .turning = self.stage else { return }
-            self.beginRecording()
+            self.introFinished = true
+        }
+    }
+
+    private func beginRecording() {
+        recording = TurnRecording()
+        recordingStarted = Date()
+        turn.recording = true
+        turn.countdown = nil
+        lastProgressAt = Date()
+        audio.play(.go)
+        countdownTask = Task { [weak self] in
             // A soft tick each second for the ten seconds the turn should take, so the
             // pace doesn't have to be kept by counting alone.
             var halfSeconds = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(500))
-                guard case .turning = self.stage else { return }
+                guard let self, !Task.isCancelled, case .turning = self.stage else { return }
                 halfSeconds += 1
                 if halfSeconds.isMultiple(of: 2), halfSeconds <= 2 * Int(Self.turnSeconds) { self.audio.play(.tick) }
                 self.coach()
@@ -436,15 +453,21 @@ final class BodyScanViewModel {
         }
     }
 
-    /// The front view's arm span, from the frames seen during the countdown (arms up,
-    /// facing the phone), is what the turn is measured against.
-    private func beginRecording() {
-        let sorted = spans.sorted()
-        if !sorted.isEmpty { spanReference = sorted[sorted.count * 3 / 4] }
-        recording = TurnRecording()
-        recordingStarted = Date()
-        lastProgressAt = Date()
-        audio.play(.go)
+    private func prepareTurn(span: Double?, time: Double) {
+        guard introFinished else { return }
+        switch preparation.update(span: span, time: time) {
+        case .positioning:
+            turn.countdown = nil
+        case .countdown(let number):
+            if turn.countdown != number {
+                turn.countdown = number
+                audio.play(.tick)
+                audio.say("\(number)", priority: .high)
+            }
+        case .ready(let reference):
+            spanReference = reference
+            beginRecording()
+        }
     }
 
     /// Every frame of the turn: kept while the user is whole in the picture with the
@@ -460,7 +483,12 @@ final class BodyScanViewModel {
             turn.reading = nil
             turn.cutEdges = []
         }
-        guard turn.clothing.isEmpty, let reading, let span = reading.armSpan else { return }
+        guard turn.clothing.isEmpty else { return }
+        guard let reading, let span = reading.armSpan else {
+            if recordingStarted == nil { prepareTurn(span: nil, time: time) }
+            if turn.reading == nil { turn.fit = nil }
+            return
+        }
         // Arms lowered for most of a second (a missed wrist for a frame doesn't count).
         // Side-on the joints of the arms can't be read, so only the wider views judge it.
         let wideView = recordingStarted == nil || span / spanReference > 0.6
@@ -471,7 +499,7 @@ final class BodyScanViewModel {
             fit = .stepBack
         } else if !turn.cutEdges.isDisjoint(with: [.left, .right]) {
             fit = .handsOutOfFrame
-        } else if armsDown {
+        } else if armsDown || (recordingStarted == nil && span < StopGuide.openArmSpan) {
             fit = .openArms
         } else {
             fit = .ok
@@ -479,8 +507,10 @@ final class BodyScanViewModel {
         turn.fit = shownFit.update(fit)
         guard let started = recordingStarted else {
             // The countdown, facing the phone: the front span, and loose clothing.
-            guard fit == .ok else { return nudge(fit) }
-            spans.append(span)
+            guard fit == .ok else {
+                prepareTurn(span: nil, time: time)
+                return nudge(fit)
+            }
             if !clothingChecked, span >= StopGuide.openArmSpan {
                 clothingChecked = true
                 let bmi = basics.weightKg / ((basics.heightCm / 100) * (basics.heightCm / 100))
@@ -496,6 +526,7 @@ final class BodyScanViewModel {
                     say(String(localized: "Your clothes look loose, which makes the measurements too large. Take them off or put on something fitted."), priority: .high)
                 }
             }
+            if turn.clothing.isEmpty { prepareTurn(span: span, time: time) }
             return
         }
         guard fit == .ok else { return nudge(fit) }
@@ -504,20 +535,13 @@ final class BodyScanViewModel {
                             top: reading.top, floor: reading.floor, stop: reading.stop))
         // The ring fills as the user goes round.
         let progress = recording.progress
-        if progress > turnProgress + 0.01 { lastProgressAt = now }
+        if progress > turnProgress { lastProgressAt = now }
         turnProgress = progress
         let passed = Int((progress * Double(StationScan.stationCount)).rounded(.down))
         turn.station = min(StationScan.stationCount - 1, passed)
         turn.captured = Set(0..<min(StationScan.stationCount, passed + 1))
         stage = .turning(progress)
         if recording.isComplete || recording.tooFast { finishTurn() }
-    }
-
-    /// Shoulder joints' separation over body height, in the same units both ways.
-    private static func shoulderSeparation(_ reading: FrameReading) -> Double? {
-        guard let l = reading.joints[.leftShoulder], let r = reading.joints[.rightShoulder],
-              reading.floor > reading.top else { return nil }
-        return abs(l.x - r.x) * 9 / 16 / (reading.floor - reading.top)
     }
 
     private func nudge(_ fit: StopFit) {
@@ -590,16 +614,23 @@ final class BodyScanViewModel {
         guard scan.captured.count >= scan.minimumStations else { return restartTurn() }
         camera.onFrame = nil
         countdownTask?.cancel()
-        audio.play(.success)
-        // A girth the turn left unsure: one still from the side for it.
         if let shot = FollowUpShot.plan(scan) { return startFollowUp(shot) }
-        audio.say(String(localized: "Done. You can turn back to the phone."), priority: .high)
         analyze()
     }
 
-    // MARK: Side still
+    // MARK: Targeted still
+
+    func retryAngle() {
+        guard let pendingShot, !suspended, case .failed = stage else { return }
+        startFollowUp(pendingShot)
+    }
 
     private func startFollowUp(_ shot: FollowUpShot) {
+        pendingShot = nil
+        let id = UUID()
+        shotID = id
+        shownFit.reset(nil)
+        turn.fit = nil
         stage = .followUp(shot)
         capturing = false
         followUpStill = StillnessDetector()
@@ -610,28 +641,33 @@ final class BodyScanViewModel {
         case .hip: String(localized: "One more photo, to measure your hips more precisely.")
         default: String(localized: "One more photo, to measure your waist more precisely.")
         }
-        say(why + " " + String(localized: "Turn a quarter to your right so your left side faces the phone, arms out, and hold still."),
-            priority: .high)
+        say(why + " " + shot.direction, priority: .high)
         let vision = vision, heightCm = basics.heightCm, fractions = levelFractions
         let analyzer = RotationScanAnalyzer()
         let start = Date()
         camera.onFrame = { [weak self] buffer in
             let time = Date().timeIntervalSince(start)
-            let reading = vision.turnFrame(buffer, time: time)
-                .flatMap { analyzer.reading($0, heightCm: heightCm, levelFractions: fractions) }
-            Task { @MainActor in self?.handleFollowUp(reading, time: time, shot: shot) }
+            let issue = CameraController.qualityIssue(buffer)
+            let frame = issue == nil ? vision.turnFrame(buffer, time: time) : nil
+            let reading = frame.flatMap { analyzer.reading($0, heightCm: heightCm, levelFractions: fractions) }
+            Task { @MainActor in
+                guard let self, self.shotID == id, case .followUp = self.stage else { return }
+                guard self.usableFrame(issue) else {
+                    self.followUpStill.reset()
+                    return
+                }
+                self.handleFollowUp(reading, time: time, shot: shot)
+            }
         }
-        // Not managed in twenty seconds: the turn's measurements as they are.
         followUpTask?.cancel()
         followUpTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(20))
-            guard let self, !Task.isCancelled, case .followUp = self.stage, !self.capturing else { return }
-            self.endFollowUp(spoken: String(localized: "Done. You can turn back to the phone."))
+            guard let self, !Task.isCancelled, self.shotID == id, case .followUp = self.stage else { return }
+            self.pendingShot = shot
+            self.fail(String(localized: "Couldn't confirm this angle. Return to the front and try again."))
         }
     }
 
-    /// Side-on (arms pointing at and away from the phone, so the span is narrow), whole
-    /// in the picture and still for a moment: the still is taken.
     private func handleFollowUp(_ reading: FrameReading?, time: Double, shot: FollowUpShot) {
         guard case .followUp = stage, !capturing else { return }
         turn.reading = reading
@@ -644,39 +680,42 @@ final class BodyScanViewModel {
             }
             return
         }
-        let sideOn = reading.armSpan.map { $0 / spanReference <= StopGuide.sideOn + 0.05 } ?? false
-        guard sideOn else {
+        guard shot.accepts(reading, spanReference: spanReference) else {
             followUpStill.reset()
             turn.fit = shownFit.update(.turnFurther)
             if !audio.isSpeaking, Date().timeIntervalSince(lastHintAt) > 4 {
-                hint(String(localized: "Turn a little further, until your side faces the phone."))
+                hint(shot.direction)
             }
             return
         }
         turn.fit = shownFit.update(.ok)
         followUpStill.add(reading, time: time)
-        guard followUpStill.stillWidths(at: time) != nil, let image = camera.captureStill() else { return }
+        guard let live = followUpStill.stillWidths(at: time), live[shot.level] != nil,
+              let image = camera.captureStill(checkQuality: true) else { return }
+        let id = shotID
         capturing = true
-        camera.onFrame = nil
         audio.play(.go)
         let vision = vision, heightCm = basics.heightCm, fractions = levelFractions
         Task {
-            let widths = await Task.detached(priority: .userInitiated) { () -> [BodyLevel: Double] in
-                guard let frame = vision.turnFrame(image, time: 0),
-                      let still = RotationScanAnalyzer().reading(frame, heightCm: heightCm, levelFractions: fractions) else { return [:] }
-                return still.levels.mapValues(\.widthCm)
+            let still = await Task.detached(priority: .userInitiated) { () -> FrameReading? in
+                guard let frame = vision.turnFrame(image, time: 0) else { return nil }
+                return RotationScanAnalyzer().reading(frame, heightCm: heightCm, levelFractions: fractions)
             }.value
-            guard case .followUp = self.stage else { return }
-            if !widths.isEmpty { self.scan.stills[shot.station] = widths }
+            guard self.shotID == id, case .followUp = self.stage else { return }
             self.capturing = false
-            self.endFollowUp(spoken: String(localized: "Photo taken.") + " " + String(localized: "Done. You can turn back to the phone."))
+            guard let still, self.scan.confirm(shot, still: still, live: live, spanReference: self.spanReference) else {
+                self.followUpStill.reset()
+                self.hint(shot.direction)
+                return
+            }
+            if let next = self.scan.requiredRetake { return self.startFollowUp(next) }
+            self.endFollowUp(spoken: String(localized: "Photo taken."))
         }
     }
 
     private func endFollowUp(spoken: String) {
         followUpTask?.cancel()
         camera.onFrame = nil
-        audio.play(.success)
         audio.say(spoken, priority: .high)
         analyze()
     }
@@ -729,6 +768,7 @@ final class BodyScanViewModel {
                 let profiles = Array(scan.profiles.values)
                 let turn = recording
                 let store = ValidationStore.shared
+                let generation = store.generation
                 let participant = store.nextParticipant, device = DeviceInfo.model, lidar = DeviceInfo.hasLiDAR
                 let pose3D = frontPose3D
                 // In the background: the result screen doesn't wait for it.
@@ -738,7 +778,7 @@ final class BodyScanViewModel {
                                              engineA: engineA, profiles: profiles, scanSeconds: scanSeconds, turn: turn)
                     }.value
                     record.pose3D = await pose3D?.value
-                    store.upsert(record)
+                    if ValidationStore.isEnabled, store.generation == generation { store.upsert(record) }
                 }
             }
 
@@ -748,15 +788,14 @@ final class BodyScanViewModel {
 
             switch outcome {
             case var .success(profile):
-                TapeCalibration.learn(from: basics.previous, scanned: profile)
-                TapeCalibration.apply(to: &profile)
-                // The body's shape from the silhouettes, for an avatar that looks like the
-                // person (not from everyday clothes: their outline isn't the body's shape).
-                if basics.attire != .everyday {
-                    profile.shapeCoefficients = await Self.shape(scan: scan, basics: basics, profile: profile)
-                }
                 let girths = scan.girths()
-                let missing = [BodyLevel.chest, .waist].filter { girths[$0] == nil }
+                let required: [(BodyLevel, BodyDimension)] = [(.chest, .chest), (.waist, .waist), (.hip, .hip)]
+                let missing = required.compactMap { level, dimension -> BodyLevel? in
+                    guard girths[level] != nil, profile.rejectedScans?[dimension] == nil,
+                          let value = profile[dimension], value.cm.isFinite, value.cm > 0,
+                          value.uncertaintyCm.isFinite else { return level }
+                    return nil
+                }
                 guard missing.isEmpty else {
                     partialResult = profile
                     let names = missing.map(\.title).joined(separator: ", ")
@@ -768,6 +807,12 @@ final class BodyScanViewModel {
                     fail(String(localized: "Couldn't measure: \(names). Keep your arms straight out and stop at each position, in a bright room.") + "\n\n" + detail,
                          spoken: String(localized: "Let's try the turn again."))
                     return
+                }
+                let calibration = TapeCalibration(personID: basics.personID)
+                calibration.learn(from: basics.previous, scanned: profile)
+                calibration.apply(to: &profile)
+                if basics.attire != .everyday {
+                    profile.shapeCoefficients = await Self.shape(scan: scan, basics: basics, profile: profile)
                 }
                 result = profile
                 // Two or more girths over two standard deviations above the statistics for
@@ -787,6 +832,7 @@ final class BodyScanViewModel {
                     return
                 }
                 stage = .completed
+                audio.play(.success)
                 audio.say(String(localized: "Scan complete. Your measurements are ready."), priority: .high)
                 try? await Task.sleep(for: .seconds(2.5))
                 stage = .finished
@@ -847,6 +893,7 @@ final class BodyScanViewModel {
     }
 
     private func fail(_ message: String, spoken: String? = nil) {
+        qualityHint = nil
         camera.onFrame = nil
         stage = .failed(message)
         audio.play(.problem)
@@ -945,6 +992,17 @@ extension PoseIssue {
         case .notFacingCamera: String(localized: "Face the phone directly.")
         case .armsTooCloseToBody: String(localized: "Hold your arms slightly away from your body.")
         case .notSideways: String(localized: "Turn fully to your side.")
+        }
+    }
+}
+
+extension FollowUpShot {
+    var direction: String {
+        switch station {
+        case 0: StationGuide.instruction(0)
+        case 1: String(localized: "Face the phone, then turn 45 degrees to your right and hold still with arms out.")
+        case 7: String(localized: "Face the phone, then turn 45 degrees to your left and hold still with arms out.")
+        default: String(localized: "Turn a quarter to your right so your left side faces the phone, arms out, and hold still.")
         }
     }
 }

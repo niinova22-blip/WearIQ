@@ -83,8 +83,8 @@ final class GarmentDraft {
         }
     }
 
-    func apply(_ chart: ParsedSizeChart) {
-        sizes = SizeOrder.sorted(chart.sizes)
+    func apply(_ chart: ParsedSizeChart, property: SizeChartSection.StructuredProperty? = nil) {
+        sizes = SizeOrder.sorted(chart.attributedSizes(property: property))
         chartWarnings = chart.warnings
         if let kind = chart.kind { chartKind = kind }
     }
@@ -94,15 +94,22 @@ final class GarmentDraft {
     func apply(_ scan: SizeChartScan, source: ChartSource = .store) {
         chartSource = source
         chartSections = scan.sections
-        let index = scan.chosen.flatMap { c in scan.sections.firstIndex(of: c) } ?? 0
-        selectSection(index)
+        guard let chosen = scan.chosen else { return selectSection(0) }
+        if let index = chartSections.firstIndex(of: chosen) {
+            selectSection(index)
+        } else {
+            // Conflict resolution can remove columns. Keep the resolved table
+            // as the default instead of restoring a conflicting source value.
+            chartSections.insert(chosen, at: 0)
+            selectSection(0)
+        }
     }
 
     func selectSection(_ index: Int) {
         guard chartSections.indices.contains(index) else { return }
         selectedSection = index
         let section = chartSections[index]
-        apply(section.chart)
+        apply(section.chart, property: section.structuredProperty)
         if let fit = section.fitStyle { fitStyle = fit }
     }
 
@@ -157,8 +164,11 @@ final class GarmentDraft {
     func setValue(_ cm: Double?, size index: Int, dimension: GarmentDimension) {
         guard sizes.indices.contains(index) else { return }
         if let cm, cm > 0 {
+            if sizes[index].origins == nil { sizes[index].origins = [:] }
+            sizes[index].origins?[dimension] = .entered
             sizes[index].values[dimension] = MeasuredValue(cm: cm, uncertaintyCm: 0.5, source: .manual)
         } else {
+            sizes[index].origins?[dimension] = nil
             sizes[index].values[dimension] = nil
         }
     }

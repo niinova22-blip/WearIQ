@@ -16,7 +16,7 @@ public struct ProductInfo: Equatable, Sendable {
     public var availableSizes: [String] = []
     /// Size chart images the store links from the page (read with on-device OCR).
     public var sizeChartImageURLs: [URL] = []
-    /// Size charts published as HTML tables in the page itself.
+    /// Size charts published as HTML or as typed Schema.org measurements.
     public var sizeChartSections: [SizeChartSection] = []
 
     /// Inferred from name/category; `nil` when the text doesn't say.
@@ -71,11 +71,8 @@ public struct ProductPageParser: Sendable {
         var info = ProductInfo()
         info.pageURL = pageURL
 
-        for object in Self.jsonLDObjects(in: html) {
-            guard let product = Self.findProduct(in: object) else { continue }
-            Self.apply(product, to: &info, base: pageURL)
-            break
-        }
+        let product = Self.primaryProduct(in: Self.jsonLDObjects(in: html), base: pageURL)
+        if let product { Self.apply(product, to: &info, base: pageURL) }
 
         // Amazon has neither JSON-LD nor OpenGraph product data; read its page first so the
         // generic heading fallback doesn't take a layout heading for the name.
@@ -100,8 +97,14 @@ public struct ProductPageParser: Sendable {
             }
         }
         info.sizeChartImageURLs = Self.sizeChartImages(in: html, base: pageURL)
-        info.sizeChartSections = HTMLSizeTables.sections(in: html)
-        let visible = Self.visibleText(html)
+        let tables = HTMLSizeTables.sections(in: html)
+        let description = Self.string(product?["description"]) ?? og["og:description"] ?? og["description"] ?? ""
+        let details = Self.visibleText(description)
+        let visible = details + "\n" + Self.visibleText(html)
+        if info.price == nil, let price = Self.number(og["product:price:amount"]), price > 0 {
+            info.price = price
+            info.currency = og["product:price:currency"]
+        }
         if info.material == nil { info.material = FabricAdvice.compositionText(in: visible) }
 
         let text = [info.name, info.categoryText].compactMap { $0 }.joined(separator: " ")
@@ -109,8 +112,19 @@ public struct ProductPageParser: Sendable {
         let withoutBrand = info.brand.map { text.replacingOccurrences(of: $0, with: " ", options: .caseInsensitive) } ?? text
         info.category = GarmentClassifier.category(from: withoutBrand)
             ?? og["og:title"].flatMap { GarmentClassifier.category(from: $0) }
+        // A variant with only an inseam must not mask the page's full size guide.
+        if let category = info.category {
+            let critical: GarmentDimension = category.isBottom ? .waist : .chest
+            let hasGuide = !tables.isEmpty || !info.sizeChartImageURLs.isEmpty
+            info.sizeChartSections.removeAll { section in
+                let usable = section.chart.sizes.filter { $0.values[critical] != nil }
+                return usable.isEmpty || (hasGuide && usable.count < info.availableSizes.count)
+            }
+        }
+        info.sizeChartSections += tables
         info.fitStyle = GarmentClassifier.fitStyle(from: text, category: info.category)
-        info.legCut = GarmentClassifier.legCut(from: text)
+            ?? GarmentClassifier.fitStyle(from: details, category: info.category)
+        info.legCut = GarmentClassifier.legCut(from: text) ?? GarmentClassifier.legCut(from: details)
         if info.fitStyle == nil, let cut = info.legCut, info.category?.isBottom ?? true { info.fitStyle = cut.impliedFit }
         info.stretch = info.material.flatMap(GarmentClassifier.stretch(fromComposition:))
         info.audience = GarmentClassifier.audience(in: [info.name, info.categoryText, Self.breadcrumbText(in: html),
@@ -230,7 +244,6 @@ public struct ProductPageParser: Sendable {
     static func sizeChartImages(in html: String, base: URL?) -> [URL] {
         let patterns = [
             #""(?:size_?chart|size_?guide|beden_?tablosu)[A-Za-z_]*"\s*:\s*"([^"]+?)""#,
-            #"<img[^>]+src\s*=\s*["']([^"']*(?:size-?chart|size-?guide|beden-?tablosu|olcu-?tablosu)[^"']*)["']"#,
         ]
         var urls: [URL] = []
         let ns = html as NSString
@@ -248,6 +261,25 @@ public struct ProductPageParser: Sendable {
                 urls.append(url)
             }
         }
+        // A lazy image often has a generic CDN filename and only its alt text
+        // describes the guide. Never treat an arbitrary product photo as a chart.
+        if let tags = try? NSRegularExpression(pattern: #"(?i)<img\b[^>]*>"#) {
+            let hint = #"(size[\s_-]*(chart|guide)|beden[\s_-]*(tablosu|rehberi)|olcu[\s_-]*tablosu|urun[\s_-]*(olculeri|boyutlari))"#
+            for match in tags.matches(in: html, range: NSRange(location: 0, length: ns.length)) {
+                let tag = ns.substring(with: match.range)
+                guard SizeChartParser.fold(tag).range(of: hint, options: .regularExpression) != nil else { continue }
+                let srcset = attribute("data-srcset", in: tag) ?? attribute("srcset", in: tag)
+                let largest = srcset?.split(separator: ",").last?.split(whereSeparator: \.isWhitespace).first.map(String.init)
+                for raw in [attribute("data-src", in: tag), attribute("data-original", in: tag), largest,
+                            attribute("src", in: tag)].compactMap({ $0 }) {
+                    guard let url = URL(string: decodeEntities(raw), relativeTo: base)?.absoluteURL,
+                          ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+                          ["jpg", "jpeg", "png", "webp", "gif", "avif"].contains(url.pathExtension.lowercased()) else { continue }
+                    if !urls.contains(url) { urls.append(url) }
+                    break
+                }
+            }
+        }
         return urls
     }
 
@@ -261,6 +293,58 @@ public struct ProductPageParser: Sendable {
             let body = ns.substring(with: match.range(at: 1)).trimmingCharacters(in: .whitespacesAndNewlines)
             return body.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) }
         }
+    }
+
+    /// Resolve only definitions published in this page, including other script
+    /// blocks. A recommendation can precede the WebPage's main product.
+    private static func primaryProduct(in objects: [Any], base: URL?) -> [String: Any]? {
+        typealias Node = [String: Any]
+        var nodes: [Node] = []
+        func flatten(_ value: Any) {
+            if let list = value as? [Any] { list.forEach(flatten); return }
+            guard let node = value as? Node else { return }
+            nodes.append(node)
+            if let graph = node["@graph"] { flatten(graph) }
+        }
+        objects.forEach(flatten)
+        func key(_ node: Node) -> String? {
+            guard let id = node["@id"] as? String, !id.isEmpty else { return nil }
+            return URL(string: id, relativeTo: base)?.absoluteString ?? id
+        }
+        var index: [String: Node] = [:]
+        for node in nodes where node.count > 1 {
+            if let id = key(node) { index[id, default: [:]].merge(node) { first, _ in first } }
+        }
+        let fields = ["mainEntity", "hasVariant", "size", "hasMeasurement", "suggestedMeasurement",
+                      "brand", "image", "offers", "itemOffered"]
+        var remaining = 4096
+        func expand(_ value: Any, visited: Set<String> = [], depth: Int = 0) -> Any {
+            guard remaining > 0, depth < 10 else { return value }
+            remaining -= 1
+            if let list = value as? [Any] {
+                return list.map { expand($0, visited: visited, depth: depth + 1) }
+            }
+            guard var node = value as? Node else { return value }
+            var path = visited
+            if let id = key(node), let definition = index[id] {
+                guard path.insert(id).inserted else { return value }
+                node.merge(definition) { own, _ in own }
+            }
+            for field in fields {
+                if let child = node[field] { node[field] = expand(child, visited: path, depth: depth + 1) }
+            }
+            return node
+        }
+        for node in nodes where isType(node, "WebPage") || isType(node, "ItemPage") {
+            if let main = node["mainEntity"], let selected = findProduct(in: expand(main)) { return selected }
+        }
+        let products = nodes.filter { isType($0, "Product") || isType($0, "ProductGroup") }
+        if let base, let selected = products.first(where: {
+            guard let raw = $0["url"] as? String, let url = URL(string: raw, relativeTo: base) else { return false }
+            return canonical(url) == canonical(base)
+        }) { return expand(selected) as? Node }
+        guard let selected = findProduct(in: objects) else { return nil }
+        return expand(selected) as? Node
     }
 
     static func findProduct(in object: Any) -> [String: Any]? {
@@ -289,6 +373,19 @@ public struct ProductPageParser: Sendable {
     }
 
     private static func apply(_ p: [String: Any], to info: inout ProductInfo, base: URL?) {
+        var measurements = StructuredSizeGuide()
+        func collect(_ product: [String: Any]) {
+            let sizes = (product["size"] as? [Any]) ?? [product["size"]].compactMap { $0 }
+            for size in sizes {
+                guard let label = sizeLabel(string(size)), !label.isEmpty else { continue }
+                if let specification = size as? [String: Any] {
+                    measurements.read(specification, for: label)
+                }
+                // Measurements on the product apply only when its size is unambiguous.
+                if sizes.count == 1 { measurements.read(product, for: label) }
+            }
+        }
+        collect(p)
         info.name = string(p["name"])
         info.brand = string(p["brand"]) ?? string((p["brand"] as? [String: Any])?["name"])
         info.imageURL = imageURL(p["image"], base: base)
@@ -301,7 +398,7 @@ public struct ProductPageParser: Sendable {
                 if info.gtin == nil { info.gtin = ids.first }
             }
         }
-        for variant in (p["hasVariant"] as? [[String: Any]]) ?? [] {
+        for variant in offers(p["hasVariant"]) {
             info.variantIDs += ["gtin13", "gtin", "sku"].compactMap { string(variant[$0]) }
         }
         info.sku = string(p["sku"])
@@ -328,18 +425,22 @@ public struct ProductPageParser: Sendable {
         }
         func label(_ raw: String?) -> String? { Self.sizeLabel(raw) }
         if let s = p["size"] as? [Any] { s.forEach { add(string($0)) } } else { add(string(p["size"])) }
-        for variant in (p["hasVariant"] as? [[String: Any]]) ?? [] {
+        for variant in offers(p["hasVariant"]) {
+            collect(variant)
             let size = string(variant["size"])
             add(size)
             if info.gtin == nil { info.gtin = string(variant["gtin13"]) ?? string(variant["gtin"]) }
             offers(variant["offers"]).forEach { read($0, size: label(size)) }
         }
         for offer in offers(p["offers"]) {
-            let size = string(offer["size"]) ?? string((offer["itemOffered"] as? [String: Any])?["size"])
+            let item = offer["itemOffered"] as? [String: Any]
+            if let item { collect(item) }
+            let size = string(offer["size"]) ?? string(item?["size"])
             add(size)
             read(offer, size: label(size))
         }
         info.availableSizes = sizes
+        info.sizeChartSections = measurements.sections
     }
 
     /// The store's size label without a conversion in brackets ("S (US S)" → "S"), except
@@ -424,7 +525,7 @@ public struct ProductPageParser: Sendable {
     }
 
     private static func attribute(_ name: String, in tag: String) -> String? {
-        let pattern = "\(name)\\s*=\\s*[\"']([^\"']*)[\"']"
+        let pattern = "(?:^|\\s)\(name)\\s*=\\s*[\"']([^\"']*)[\"']"
         guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
               let m = regex.firstMatch(in: tag, range: NSRange(location: 0, length: (tag as NSString).length)) else { return nil }
         return (tag as NSString).substring(with: m.range(at: 1))

@@ -4,6 +4,11 @@ import WearIQCore
 /// One table of a size chart image. Stores often put several in one image, one per fit
 /// ("Slim Fit", "Regular Fit", "Oversize"), each titled in its top-left cell.
 public struct SizeChartSection: Equatable, Sendable {
+    public enum StructuredProperty: String, Sendable {
+        case hasMeasurement, suggestedMeasurement
+    }
+    /// The retailer's original JSON-LD property for all values in this section.
+    public var structuredProperty: StructuredProperty?
     public var title: String?
     /// Fit named in the title, if recognisable.
     public var fitStyle: FitStyle?
@@ -112,13 +117,30 @@ public enum SizeTableReader {
             return points
         }
         let scored = sections.enumerated().map { (offset: $0.offset, section: $0.element, score: score($0.element)) }
-        guard let top = scored.max(by: { $0.score == $1.score ? $0.offset > $1.offset : $0.score < $1.score }),
-              top.score > 0 else { return best(sections, fit: fit) }
+        guard let high = scored.map(\.score).max(), high > 0 else { return best(sections, fit: fit) }
+        let tied = scored.filter { $0.score == high }
+        // A declared body table and a finished-garment table can legitimately differ.
+        // Prefer broader coverage of the critical dimension, then garment measurements.
+        let critical: GarmentDimension = category.isBottom ? .waist : .chest
+        func declared(_ chart: ParsedSizeChart) -> Bool {
+            guard let kind = chart.kind else { return false }
+            return !chart.warnings.contains(.chartKindGuessed(kind))
+        }
+        let separateBases = tied.allSatisfy { declared($0.section.chart) }
+            && Set(tied.compactMap { $0.section.chart.kind }).count > 1
+        func rank(_ chart: ParsedSizeChart) -> Int {
+            guard separateBases else { return 0 }
+            let count = chart.sizes.filter { $0.values[critical] != nil }.count
+            return 2 * count + (chart.kind == .garment ? 1 : 0)
+        }
+        guard let top = tied.max(by: { rank($0.section.chart) < rank($1.section.chart) }) else { return nil }
         // Tables that score as well as the chosen one are as likely to be this product's
         // (an LC Waikiki trouser page with two tables, neither named for its fit): where
         // they give the same size other numbers, those numbers are suspended, not picked
         // by page order. What they agree on (often the inseam) stands.
-        let rivals = scored.filter { $0.offset != top.offset && $0.score == top.score }.map(\.section)
+        let rivals = tied.filter {
+            $0.offset != top.offset && (!separateBases || $0.section.chart.kind == top.section.chart.kind)
+        }.map(\.section)
         let suspended = conflicts(top.section.chart, with: rivals.map(\.chart))
         guard !suspended.isEmpty else { return top.section }
         var section = top.section

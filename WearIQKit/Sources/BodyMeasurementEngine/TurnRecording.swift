@@ -53,8 +53,21 @@ public struct TurnRecording: Sendable {
 
     public init() {}
 
+    /// A missing or unstable front span corrupts every inferred angle.
+    public static func frontReference(_ spans: [Double]) -> Double? {
+        let valid = spans.filter { $0.isFinite && $0 >= StopGuide.openArmSpan && $0 <= 1.3 }.sorted()
+        guard valid.count >= 3, valid.count * 2 >= spans.count else { return nil }
+        let upper = valid[valid.count * 3 / 4]
+        guard upper - valid[valid.count / 4] <= 0.10 * upper else { return nil }
+        return upper
+    }
+
     public mutating func add(_ sample: Sample) {
-        samples.append(sample)
+        guard sample.time.isFinite, sample.time > (samples.last?.time ?? -.infinity),
+              sample.spanRatio.isFinite, sample.spanRatio > 0 else { return }
+        var clean = sample
+        clean.widths = sample.widths.filter { $0.value.isFinite && $0.value > 0 }
+        samples.append(clean)
     }
 
     public mutating func reset() { samples.removeAll() }
@@ -322,5 +335,37 @@ public struct TurnRecording: Sendable {
             x[r] = sum / m[r][r]
         }
         return x
+    }
+}
+
+/// Count down on a stable front view. A dropped detection can be bridged briefly,
+/// but no timer can start recording on a stale or unusable frame.
+public struct TurnPreparation: Sendable {
+    public enum Step: Equatable, Sendable {
+        case positioning, countdown(Int), ready(Double)
+    }
+    private var lastValid: Double?
+    private var began: Double?
+    private var spans: [Double] = []
+
+    public init() {}
+
+    public mutating func update(span: Double?, time: Double) -> Step {
+        if let lastValid, time - lastValid > 0.65 || time < lastValid {
+            self = Self()
+        }
+        guard let span, span.isFinite, time.isFinite, (StopGuide.openArmSpan...1.3).contains(span) else {
+            return .positioning
+        }
+        lastValid = time
+        spans.append(span)
+        if spans.count > 12 { spans.removeFirst() }
+        guard let reference = TurnRecording.frontReference(spans) else {
+            began = nil
+            return .positioning
+        }
+        if began == nil { began = time }
+        let elapsed = time - (began ?? time)
+        return elapsed >= 3 ? .ready(reference) : .countdown(3 - Int(elapsed))
     }
 }

@@ -115,11 +115,27 @@ final class AppContainer {
         ShoppingBridge.inbox().forEach { ShoppingBridge.remove(account: $0.account) }
         // Style, skin tone, tape corrections and the other answers kept outside the store.
         for key in Self.personalDefaultsKeys { UserDefaults.standard.removeObject(forKey: key) }
+        Self.clearBodyDefaults()
         ValidationStore.eraseAll()
         // Price, stock and purchase follow-up notifications for products that are gone now.
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
         onboardingCompleted = false
+    }
+
+    /// Include setup drafts for people without a saved scan.
+    static func clearBodyDefaults(personID: UUID? = nil) {
+        let defaults = UserDefaults.standard
+        let fields: Set<String> = ["heightCm", "weightKg", "bodySex", "ageYears", "tapeCalibration"]
+        for key in defaults.dictionaryRepresentation().keys {
+            let parts = key.split(separator: ".", maxSplits: 1)
+            guard let field = parts.first, fields.contains(String(field)) else { continue }
+            if parts.count == 1 {
+                if personID == nil { defaults.removeObject(forKey: key) }
+            } else if let id = UUID(uuidString: String(parts[1])), personID == nil || personID == id {
+                defaults.removeObject(forKey: key)
+            }
+        }
     }
 
     /// UserDefaults entries that describe the person (not app settings like sounds or
