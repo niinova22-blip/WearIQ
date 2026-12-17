@@ -11,9 +11,11 @@ from asc_signing import call, try_call
 app_id = sys.argv[1]
 # Uploads can be pending or rejected before there is a build in TestFlight.
 # Keep the original builds query usable when the role cannot read uploads.
-uploads = try_call("GET", f"/apps/{app_id}/buildUploads?sort=-uploadedDate&limit=3"
+uploads = try_call("GET", f"/apps/{app_id}/buildUploads?sort=-uploadedDate&limit=100"
                    "&fields[buildUploads]=cfBundleShortVersionString,cfBundleVersion,state,uploadedDate")
-for upload in (uploads or {}).get("data", []):
+# Apple sorts incomplete placeholders with a null date ahead of real uploads.
+received = [u for u in (uploads or {}).get("data", []) if u["attributes"].get("uploadedDate")]
+for upload in received[:3]:
     attrs = upload["attributes"]
     state = attrs.get("state") or {}
     if isinstance(state, str):
