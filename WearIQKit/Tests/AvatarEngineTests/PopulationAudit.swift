@@ -348,12 +348,20 @@ import WearIQCore
                     let zone: FitZone = switch r.region {
                     case .chest: .chest
                     case .waist: .waist
-                    case .hip: bottom ? .hip : .abdomen
+                    case .hip: .hip
                     default: .thigh
                     }
                     if r.region == .hip && !bottom && p.spec.category != .dress { break }
-                    if r.region == .hip && p.spec.category == .dress { break }
+                    // A cut-only deviation stays comfortable regardless of which
+                    // side of the design range it is on. Check both outputs.
+                    if r.byCutOnly == true {
+                        f.check(r.verdict == .slightlyTight || r.verdict == .slightlyLoose,
+                                "unexpected cut verdict", "\(tag) \(entry.label) \(r.region)")
+                        f.check(fit.judged.tensions[zone] == .comfortable, "cut shown as pressure",
+                                "\(tag) \(entry.label) \(r.region)")
+                    }
                     let want: FitTone = switch r.verdict {
+                    case .slightlyTight where r.byCutOnly == true, .slightlyLoose where r.byCutOnly == true: .fits
                     case .tight, .slightlyTight: .tight
                     case .loose, .slightlyLoose: .loose
                     default: .fits
