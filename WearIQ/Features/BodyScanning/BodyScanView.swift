@@ -103,7 +103,7 @@ struct BodyScanView: View {
             Text(shot.level.followUpTitle)
                 .font(.system(size: 22, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white.opacity(0.8))
-            Text(shot.direction)
+            Text(ready ? String(localized: "Measuring…") : shot.direction)
                 .multilineTextAlignment(.center)
                 .font(.system(size: 18, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white.opacity(0.85))
@@ -249,7 +249,6 @@ struct BodyScanView: View {
         .background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
     }
 
-    @ViewBuilder
     /// During the continuous recording, stopping would invalidate the turn.
     private func turnCard(_ progress: Double) -> some View {
         let moving = model.turn.recording

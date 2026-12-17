@@ -4835,12 +4835,12 @@
         }
       }
     },
-    "Couldn't measure: %@. Keep your arms straight out and stop at each position, in a bright room.": {
+    "Couldn't measure: %@. In a bright room, hold your arms out and turn slowly without stopping.": {
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ölçülemedi: %@. Aydınlık bir odada, kolların yanlara tam açık, her konumda dur."
+            "value": "Ölçülemedi: %@. Aydınlık bir odada kollarını iki yana aç ve durmadan yavaşça dön."
           }
         }
       }

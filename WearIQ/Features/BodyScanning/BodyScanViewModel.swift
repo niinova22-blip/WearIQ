@@ -804,7 +804,7 @@ final class BodyScanViewModel {
                     }.joined(separator: ", ")
                     let detail = String(localized: "Positions measured: chest \(scan.count(.chest)) of 8, waist \(scan.count(.waist)) of 8, hips \(scan.count(.hip)) of 8.")
                         + "\n" + String(localized: "Calculated: \(calculated)")
-                    fail(String(localized: "Couldn't measure: \(names). Keep your arms straight out and stop at each position, in a bright room.") + "\n\n" + detail,
+                    fail(String(localized: "Couldn't measure: \(names). In a bright room, hold your arms out and turn slowly without stopping.") + "\n\n" + detail,
                          spoken: String(localized: "Let's try the turn again."))
                     return
                 }
