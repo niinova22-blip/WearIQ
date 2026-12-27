@@ -36,6 +36,23 @@ public struct Mesh: Sendable {
     public var maxY: Float { positions.map(\.y).max() ?? 0 }
     public var maxStrain: Float { strain.max() ?? 0 }
 
+    /// The same surface with a second set of faces turned the other way, normals and all:
+    /// for a renderer that culls back faces, so cloth shows from inside too, lit from there.
+    public var twoSided: Mesh {
+        var out = self
+        let n = UInt32(positions.count)
+        out.positions += positions
+        out.normals += normals.map { $0 * -1 }
+        for t in stride(from: 0, to: indices.count - 2, by: 3) {
+            out.indices += [indices[t] + n, indices[t + 2] + n, indices[t + 1] + n]
+        }
+        out.strain += strain
+        out.tones += tones
+        out.toneWeight += toneWeight
+        out.sway += sway
+        return out
+    }
+
     mutating func computeNormals() {
         var sums = [Vec3](repeating: Vec3(0, 0, 0), count: positions.count)
         for t in stride(from: 0, to: indices.count - 2, by: 3) {

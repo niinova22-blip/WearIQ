@@ -221,7 +221,8 @@ struct AvatarRealityView: UIViewRepresentable {
             swaying = []
             let navy = SIMD4<Float>(0.24, 0.3, 0.44, 1)
             for (index, layer) in avatar.layers.enumerated() where !hidden.contains(index) {
-                let mesh = frame.map { avatar.layerMesh(layer, frame: $0) } ?? layer.mesh
+                // Both faces: RealityKit culls back ones, and the inside of a neckline shows.
+                let mesh = (frame.map { avatar.layerMesh(layer, frame: $0) } ?? layer.mesh).twoSided
                 let plain = layerColors[index].map(Self.rgba) ?? navy
                 let colors = fitColors ? AvatarSceneView.Coordinator.colors(mesh) : nil
                 if let resource = Self.resource(mesh.positions, normals: mesh.normals, indices: mesh.indices,
