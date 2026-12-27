@@ -34,7 +34,7 @@ extension ScanSimulator {
             for level in Self.levels {
                 widths[level] = Self.offsets.map { offset -> Double? in
                     let row = Double(top) + (1 - (c.ratios[level]! + offset)) * personPx
-                    guard var px = run(at: Float(row), centre: centre, proj) else { return nil }
+                    guard var px = self.widths(at: [Float(row)], centre: centre, proj)[0] else { return nil }
                     px = (px + 2 * c.dilation + c.lopsided + c.edgeNoise * rng.gaussian()).rounded()
                     return px > 0 ? px * outlier * heightCm / personPx : nil
                 }

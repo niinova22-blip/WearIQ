@@ -90,8 +90,8 @@ import WearIQCore
             let p = sim.project(theta: degrees * .pi / 180, lean: 0, roll: 0, swayX: 0, swayZ: 0, camHeight: 1, distance: 2.5,
                                 pitch: 0, focal: 800, maskWidth: 720, maskHeight: 1280, zc: sim.torsoCentreZ)
             let (top, floor) = sim.extent(p)
-            for ratio in stride(from: Float(0.60), through: 0.80, by: 0.005) {
-                let runs = sim.runs(at: top + (1 - ratio) * (floor - top), p)
+            let ratios = Array(stride(from: Float(0.60), through: 0.80, by: 0.005))
+            for (ratio, runs) in zip(ratios, sim.runs(at: ratios.map { top + (1 - $0) * (floor - top) }, p)) {
                 #expect(runs.count == 1, "\(degrees)° at \(ratio) of stature: \(runs.count) runs")
             }
         }

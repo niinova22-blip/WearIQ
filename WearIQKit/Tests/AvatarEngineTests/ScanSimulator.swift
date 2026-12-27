@@ -200,6 +200,54 @@ struct ScanSimulator {
         return (top, floor)
     }
 
+    /// How the mask's errors (edge noise, widened frames) run from frame to frame.
+    enum MaskNoise: String {
+        /// Every row of every frame on its own.
+        case independent
+        /// As a segmenter's are when consecutive pictures are nearly the same: half the
+        /// edge noise's variance is a smooth error along the outline that stays while the
+        /// person stands and drifts as they turn (0.8 s), and half the widened frames come
+        /// in runs that long. One frame alone looks the same either way.
+        case correlated
+    }
+
+    /// The lasting part of a correlated mask error.
+    struct MaskError {
+        static let seconds = 0.8, firstRow = 0.2, rowStep = 0.01
+        /// Neighbouring rows, 1% of stature apart, share this much of the error.
+        static let alongOutline = 0.6
+        private var rng: RNG
+        private(set) var field: [Double] = []
+        private(set) var widening = 1.0
+
+        init(seed: UInt64) {
+            rng = RNG(state: seed)
+            field = fresh()
+            widening = freshWidening()
+        }
+
+        /// Standard deviation 1 on every row.
+        private mutating func fresh() -> [Double] {
+            var out = [rng.gaussian()]
+            for _ in 1..<40 { out.append(Self.alongOutline * out[out.count - 1] + (1 - Self.alongOutline * Self.alongOutline).squareRoot() * rng.gaussian()) }
+            return out
+        }
+
+        /// One mask in forty widened for as long as the error lasts.
+        private mutating func freshWidening() -> Double { rng.uniform() < 0.025 ? 1.05 + 0.1 * rng.uniform() : 1 }
+
+        mutating func advance(_ dt: Double) {
+            let keep = exp(-dt / Self.seconds), new = fresh()
+            for i in field.indices { field[i] = keep * field[i] + (1 - keep * keep).squareRoot() * new[i] }
+            if rng.uniform() > keep { widening = freshWidening() }
+        }
+
+        /// The error on the row this fraction of stature below the top of the mask.
+        func at(_ fraction: Double) -> Double {
+            field[max(0, min(field.count - 1, Int(((fraction - Self.firstRow) / Self.rowStep).rounded())))]
+        }
+    }
+
     /// One filmed turn.
     /// Diagnostics: the effects named in `off` are left out ("levels": the body's own
     /// nipple, navel and seat heights; "hair"; "camera": a far, narrow camera, no
@@ -223,19 +271,20 @@ struct ScanSimulator {
     }
 
     func record(heightCm: Double, rng: inout RNG, off: Set<String> = [], domain: Domain = .normal,
-                stops: Bool = false) -> Recording {
+                stops: Bool = false, noise: MaskNoise = .independent) -> Recording {
         let c = conditions(rng: &rng, domain: domain, off: off)
         let (shifted, roll, lean, lopsided, ratios) = (c.shifted, c.roll, c.lean, c.lopsided, c.ratios)
         let (hair, distance, camHeight, pitch, focal) = (c.hair, c.distance, c.camHeight, c.pitch, c.focal)
         let (maskWidth, maskHeight, edgeNoise, dilation) = (c.maskWidth, c.maskHeight, c.edgeNoise, c.dilation)
         let zc = torsoCentreZ
+        var lasting = noise == .correlated ? MaskError(seed: rng.next()) : nil
 
         // Turning as the app's users do (FilmedTurnValidationTests): 8–12 s, unevenly.
         let duration = shifted ? rng.either((6, 8), (12, 16)) : rng.range(8, 12), wobble = 0.12 * rng.uniform(), phase = rng.uniform() * 2 * .pi
         let still = rng.range(0.3, 0.9), rest = 0.8
         var turn = TurnRecording()
-        var widths: [BodyLevel: [[Double?]]] = [:]
-        for level in Self.levels { widths[level] = Self.offsets.map { _ in [] } }
+        var filmed: [BodyLevel: [[Double?]]] = [:]
+        for level in Self.levels { filmed[level] = Self.offsets.map { _ in [] } }
         var t = 0.0
         var swayX = 0.0, swayZ = 0.0
         var tops: [Double] = [], floors: [Double] = []
@@ -256,20 +305,28 @@ struct ScanSimulator {
             tops.append(Double(top / maskHeight)); floors.append(Double(floor / maskHeight))
             // The body's centre column: the hips' centre, projected.
             let centre = Double(maskWidth / 2 + Float(swayX) * focal / distance)
-            let outlier = !off.contains("mask") && rng.uniform() < 0.05 ? 1.05 + 0.1 * rng.uniform() : 1.0
+            var outlier = !off.contains("mask") && rng.uniform() < (lasting == nil ? 0.05 : 0.025) ? 1.05 + 0.1 * rng.uniform() : 1.0
+            if let error = lasting { outlier = max(outlier, error.widening) }
+            /// Edge noise, SD 1, on the row this fraction of stature up.
+            func edge(_ ratio: Double) -> Double {
+                guard let lasting else { return rng.gaussian() }
+                return (lasting.at(1 - ratio) + rng.gaussian()) * 0.5.squareRoot()
+            }
             var levelWidths: [BodyLevel: Double] = [:]
             var profile: [BodyLevel: [Double?]] = [:]
-            for level in Self.levels {
+            let seen = widths(at: Self.levels.flatMap { level in
+                Self.offsets.map { Float(Double(top) + (1 - (ratios[level]! + $0)) * personPx) }
+            }, centre: Float(centre), proj)
+            for (l, level) in Self.levels.enumerated() {
                 for (k, offset) in Self.offsets.enumerated() {
                     let ratio = ratios[level]! + offset
-                    let row = Double(top) + (1 - ratio) * personPx
-                    var w = run(at: Float(row), centre: Float(centre), proj)
+                    var w = seen[l * Self.offsets.count + k]
                     if var px = w {
-                        px = off.contains("mask") ? px : (px + 2 * dilation + lopsided + edgeNoise * rng.gaussian()).rounded()
+                        px = off.contains("mask") ? px : (px + 2 * dilation + lopsided + edgeNoise * edge(ratio)).rounded()
                         px *= outlier
                         w = px * heightCm / personPx
                     }
-                    widths[level]![k].append(w)
+                    filmed[level]![k].append(w)
                     profile[level, default: []].append(w)
                     if offset == 0, let w { levelWidths[level] = w }
                 }
@@ -279,9 +336,10 @@ struct ScanSimulator {
             // silhouette fit then shapes the torso only).
             var stop: StopProfile?
             if stops {
-                let torso = SilhouetteRows.torso.map { f -> Double? in
-                    guard var px = run(at: top + Float(f) * Float(personPx), centre: Float(centre), proj) else { return nil }
-                    if !off.contains("mask") { px = (px + 2 * dilation + edgeNoise * rng.gaussian()).rounded() }
+                let seen = widths(at: SilhouetteRows.torso.map { top + Float($0) * Float(personPx) }, centre: Float(centre), proj)
+                let torso = zip(SilhouetteRows.torso, seen).map { f, w -> Double? in
+                    guard var px = w else { return nil }
+                    if !off.contains("mask") { px = (px + 2 * dilation + edgeNoise * edge(1 - f)).rounded() }
                     return px * heightCm / personPx
                 }
                 stop = StopProfile(station: 0, torso: torso, legs: SilhouetteRows.thigh.map { _ in [] },
@@ -289,47 +347,61 @@ struct ScanSimulator {
             }
             turn.add(.init(time: t, spanRatio: span, widths: levelWidths, profile: profile,
                            top: Double(top / maskHeight), floor: Double(floor / maskHeight), stop: stop))
+            lasting?.advance(0.1)
             t += 0.1
         }
-        var rec = Recording(turn: turn, widths: widths, hairCm: Double(hair) * heightCm, distance: Double(distance),
+        var rec = Recording(turn: turn, widths: filmed, hairCm: Double(hair) * heightCm, distance: Double(distance),
                             cameraHeight: Double(camHeight))
         rec.topFraction = tops.sorted()[tops.count / 2]
         rec.floorFraction = floors.sorted()[floors.count / 2]
         return rec
     }
 
-    /// The width in pixels of the silhouette's run through the centre column on a row.
-    func run(at y: Float, centre: Float, _ p: [SIMD2<Float>]) -> Double? {
-        let runs = runs(at: y, p)
-        let hit = runs.first { $0.0 <= centre && $0.1 >= centre }
-            ?? runs.min { abs(($0.0 + $0.1) / 2 - centre) < abs(($1.0 + $1.1) / 2 - centre) }
-        return hit.map { Double($0.1 - $0.0) }
+    /// The width in pixels of the silhouette's run through the centre column on each row.
+    func widths(at rows: [Float], centre: Float, _ p: [SIMD2<Float>]) -> [Double?] {
+        runs(at: rows, p).map { Self.through(centre, $0).map { Double($0.1 - $0.0) } }
     }
 
-    /// The silhouette's runs on a row, left to right: where the drawn triangles cross
-    /// the row, merged where they touch.
-    func runs(at y: Float, _ p: [SIMD2<Float>]) -> [(Float, Float)] {
-        var spans: [(Float, Float)] = []
+    /// The run through the centre column, or the nearest to it.
+    static func through(_ centre: Float, _ runs: [(Float, Float)]) -> (Float, Float)? {
+        runs.first { $0.0 <= centre && $0.1 >= centre }
+            ?? runs.min { abs(($0.0 + $0.1) / 2 - centre) < abs(($1.0 + $1.1) / 2 - centre) }
+    }
+
+    /// The silhouette's runs on each row, left to right: where the drawn triangles cross
+    /// the row, merged where they touch. One pass over the triangles for all the rows.
+    func runs(at rows: [Float], _ p: [SIMD2<Float>]) -> [[(Float, Float)]] {
+        let order = rows.indices.sorted { rows[$0] < rows[$1] }
+        let ys = order.map { rows[$0] }
+        var spans = [[(Float, Float)]](repeating: [], count: ys.count)
         for (a, b, c) in drawn {
             let pa = p[a], pb = p[b], pc = p[c]
             let lo = min(pa.y, pb.y, pc.y), hi = max(pa.y, pb.y, pc.y)
-            guard y >= lo, y <= hi, hi > lo else { continue }
-            var xs: [Float] = []
-            for (u, v) in [(pa, pb), (pb, pc), (pc, pa)] where (u.y - y) * (v.y - y) <= 0 && u.y != v.y {
-                xs.append(u.x + (v.x - u.x) * (y - u.y) / (v.y - u.y))
-            }
-            guard let l = xs.min(), let r = xs.max() else { continue }
-            spans.append((l, r))
-        }
-        spans.sort { $0.0 < $1.0 }
-        var merged: [(Float, Float)] = []
-        for s in spans {
-            if let last = merged.last, s.0 <= last.1 + 1 {
-                merged[merged.count - 1].1 = max(last.1, s.1)
-            } else {
-                merged.append(s)
+            guard hi > lo, let last = ys.last, lo <= last, hi >= ys[0] else { continue }
+            // The first row at or below the triangle's top edge.
+            var k = 0, end = ys.count
+            while k < end { let mid = (k + end) / 2; if ys[mid] < lo { k = mid + 1 } else { end = mid } }
+            while k < ys.count, ys[k] <= hi {
+                let y = ys[k]
+                var l = Float.greatestFiniteMagnitude, r = -Float.greatestFiniteMagnitude
+                for (u, v) in [(pa, pb), (pb, pc), (pc, pa)] where (u.y - y) * (v.y - y) <= 0 && u.y != v.y {
+                    let x = u.x + (v.x - u.x) * (y - u.y) / (v.y - u.y)
+                    l = min(l, x); r = max(r, x)
+                }
+                if l <= r { spans[k].append((l, r)) }
+                k += 1
             }
         }
-        return merged
+        var out = [[(Float, Float)]](repeating: [], count: ys.count)
+        for (k, i) in order.enumerated() {
+            for s in spans[k].sorted(by: { $0.0 < $1.0 }) {
+                if let last = out[i].last, s.0 <= last.1 + 1 {
+                    out[i][out[i].count - 1].1 = max(last.1, s.1)
+                } else {
+                    out[i].append(s)
+                }
+            }
+        }
+        return out
     }
 }

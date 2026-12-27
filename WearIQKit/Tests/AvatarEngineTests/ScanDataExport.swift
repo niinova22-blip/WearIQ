@@ -16,6 +16,11 @@ import WearIQCore
 /// `SCAN_DOMAIN` (normal, shifted, wide, unseen; see `ScanSimulator.Domain`) and
 /// `SCAN_SOURCE=nhanes` choose the conditions and the bodies.
 ///
+/// `SCAN_BODIES=varied` gives each body the individual shape its eight measurements leave
+/// open (`body`; `SCAN_SHAPES=n` for that many of them, each recorded `SCAN_REPEATS` times,
+/// the test subjects one), `SCAN_MASK=correlated` mask errors that last (`ScanSimulator.MaskNoise`),
+/// `SCAN_SPLIT=test` or `train,val` only those subjects, and `SCAN_SEED=n` other recordings of the same people.
+///
 /// `SCAN_DATA=path.csv swift test --scratch-path .build-opt -Xswiftc -O --filter ScanDataExport`
 @Suite struct ScanDataExport {
     final class Rows: @unchecked Sendable {
@@ -32,6 +37,39 @@ import WearIQCore
     }
 
     static let featureCount = 27
+
+    /// The recordings' random numbers for one subject; `SCAN_SEED` 0 (the default) is the
+    /// recordings of 2026-11-03 to 2026-12-28.
+    static func rng(_ id: Int, shape: Int = 0, env: [String: String]) -> ScanSimulator.RNG {
+        let seed = env["SCAN_SEED"].flatMap(UInt64.init) ?? 0
+        return ScanSimulator.RNG(state: UInt64(id) &* 1_000_003 &+ 17 &+ seed &* 0x5851_F42D_4C95_7F2D
+            &+ UInt64(shape) &* 0xD6E8_FEB8_6659_FD93)
+    }
+
+    /// Whether `SCAN_SPLIT` asks for this split's subjects.
+    static func wanted(_ split: String, env: [String: String]) -> Bool {
+        env["SCAN_SPLIT"].map { $0.split(separator: ",").contains(Substring(split)) } ?? true
+    }
+
+    /// How many bodies to build for a subject.
+    static func shapes(_ split: String, env: [String: String]) -> Int {
+        split == "test" || env["SCAN_BODIES"] != "varied" ? 1 : env["SCAN_SHAPES"].flatMap(Int.init) ?? 1
+    }
+
+    /// The subject's body. By default the most likely one for the eight measurements, which
+    /// makes the rest of the shape follow from them: given the eight, the navel's height
+    /// varies by 0.2 cm, against 1.5 cm between ANSUR II's people. `SCAN_BODIES=varied`
+    /// draws the shape around a random body of the model instead (0.9 cm), the
+    /// measurements still met.
+    static func body(_ model: SomaModel, target: [Double], sex: BodySex, id: Int, shape n: Int = 0,
+                     env: [String: String]) -> [Vec3] {
+        var shape: [Double]?
+        if env["SCAN_BODIES"] == "varied" {
+            var rng = ScanSimulator.RNG(state: UInt64(id) &* 2_654_435_761 &+ 91 &+ UInt64(n) &* 0x9E37_79B9)
+            shape = (0..<model.components).map { _ in rng.gaussian() }
+        }
+        return model.body(for: target, bust: SomaModel.typicalBust(female: sex == .female, chest: target[1]), prior: shape)
+    }
 
     static var header: String {
         var cols = ["subject", "sex", "split", "repeat", "height", "weight", "age",
@@ -96,6 +134,7 @@ import WearIQCore
         let repeats = ProcessInfo.processInfo.environment["SCAN_REPEATS"].flatMap(Int.init) ?? 1
         let env = ProcessInfo.processInfo.environment
         let domain = ScanSimulator.Domain(rawValue: env["SCAN_DOMAIN"] ?? "normal") ?? .normal
+        let noise = ScanSimulator.MaskNoise(rawValue: env["SCAN_MASK"] ?? "independent") ?? .independent
         let subjects = Self.subjects(env: env)
         let chosen = Array(subjects.prefix(limit))
         let out = Rows()
@@ -104,44 +143,46 @@ import WearIQCore
             func d(_ k: String) -> Double { Double(r[k] ?? "") ?? 0 }
             let id = Int(d("subjectid"))
             let split = r["forceSplit"].flatMap { $0.isEmpty ? nil : $0 } ?? Self.split(id)
+            guard Self.wanted(split, env: env) else { return }
             let target = [d("stature") / 10, d("chestcircumference") / 10, d("waistcircumference") / 10,
                           d("buttockcircumference") / 10, d("thighcircumference") / 10, d("biacromialbreadth") / 10,
                           (d("acromionradialelength") + d("radialestylionlength")) / 10, d("crotchheight") / 10]
             guard target.allSatisfy({ $0 > 0 }) else { return }
-            let bust = SomaModel.typicalBust(female: sex == .female, chest: target[1])
-            let v = model.body(for: target, bust: bust)
-            let truth = model.measure(v)
-            let sim = ScanSimulator(model: model, vertices: v)
-            var rng = ScanSimulator.RNG(state: UInt64(id) &* 1_000_003 &+ 17)
-            for rep in 0..<(split == "test" ? 1 : repeats) {
-                let rec = sim.record(heightCm: truth[0], rng: &rng, off: Set((env["SCAN_OFF"] ?? "").split(separator: ",").map(String.init)),
-                                     domain: domain)
-                guard rec.turn.isComplete else { continue }
-                let old = rec.turn.girths()
-                let angles = rec.turn.angles()
-                var cells: [String] = [
-                    "\(id)", sex.rawValue, split, "\(rep)", f(truth[0]), f(d("weightkg") / 10), f(d("age")),
-                    f(target[1]), f(target[2]), f(target[3]), f(target[4]),
-                    f(truth[1]), f(truth[2]), f(truth[3]), f(truth[4]),
-                    f(old[.chest]?.cm), f(old[.waist]?.cm), f(old[.hip]?.cm),
-                    f(rec.hairCm), f(rec.distance), f(rec.cameraHeight), "\(rec.turn.samples.count)",
-                    String(format: "%.5f", rec.topFraction), String(format: "%.5f", rec.floorFraction),
-                ]
-                for level in ScanSimulator.levels {
-                    for k in ScanSimulator.offsets.indices {
-                        if let h = LearnedGirthModel.harmonics(rec.widths[level]![k], angles: angles) {
-                            cells += [f(h.mean), f(h.cos2), f(h.sin2), f(h.cos4)]
-                        } else {
-                            cells += ["", "", "", ""]
+            for shape in 0..<Self.shapes(split, env: env) {
+                let v = Self.body(model, target: target, sex: sex, id: id, shape: shape, env: env)
+                let truth = model.measure(v)
+                let sim = ScanSimulator(model: model, vertices: v)
+                var rng = Self.rng(id, shape: shape, env: env)
+                for rep in 0..<(split == "test" ? 1 : repeats) {
+                    let rec = sim.record(heightCm: truth[0], rng: &rng, off: Set((env["SCAN_OFF"] ?? "").split(separator: ",").map(String.init)),
+                                         domain: domain, noise: noise)
+                    guard rec.turn.isComplete else { continue }
+                    let old = rec.turn.girths()
+                    let angles = rec.turn.angles()
+                    var cells: [String] = [
+                        "\(id)", sex.rawValue, split, "\(shape * repeats + rep)", f(truth[0]), f(d("weightkg") / 10), f(d("age")),
+                        f(target[1]), f(target[2]), f(target[3]), f(target[4]),
+                        f(truth[1]), f(truth[2]), f(truth[3]), f(truth[4]),
+                        f(old[.chest]?.cm), f(old[.waist]?.cm), f(old[.hip]?.cm),
+                        f(rec.hairCm), f(rec.distance), f(rec.cameraHeight), "\(rec.turn.samples.count)",
+                        String(format: "%.5f", rec.topFraction), String(format: "%.5f", rec.floorFraction),
+                    ]
+                    for level in ScanSimulator.levels {
+                        for k in ScanSimulator.offsets.indices {
+                            if let h = LearnedGirthModel.harmonics(rec.widths[level]![k], angles: angles) {
+                                cells += [f(h.mean), f(h.cos2), f(h.sin2), f(h.cos4)]
+                            } else {
+                                cells += ["", "", "", ""]
+                            }
                         }
                     }
+                    let features = LearnedGirthModel.features(rec.turn, heightCm: truth[0], weightKg: d("weightkg") / 10, sex: sex)
+                    for level in ScanSimulator.levels {
+                        let f = features[level] ?? []
+                        cells += (0..<Self.featureCount).map { $0 < f.count ? String(format: "%.6g", f[$0]) : "" }
+                    }
+                    out.add(n * 1000 + shape * repeats + rep, cells.joined(separator: ","))
                 }
-                let features = LearnedGirthModel.features(rec.turn, heightCm: truth[0], weightKg: d("weightkg") / 10, sex: sex)
-                for level in ScanSimulator.levels {
-                    let f = features[level] ?? []
-                    cells += (0..<Self.featureCount).map { $0 < f.count ? String(format: "%.6g", f[$0]) : "" }
-                }
-                out.add(n * 10 + rep, cells.joined(separator: ","))
             }
         }
         let text = ([Self.header] + out.rows.sorted { $0.0 < $1.0 }.map(\.1)).joined(separator: "\n") + "\n"
