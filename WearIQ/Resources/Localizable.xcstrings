@@ -1,6 +1,7 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Mannequin": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Manken"}}}},
     "Face the phone with arms out": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Yüzün telefona dönükken kollarını iki yana aç"}}}},
     "One full turn in 10 seconds": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "10 saniyede bir tam tur"}}}},
     "The countdown starts when both hands are in view.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "İki elin de kadraja girip sabit kalınca geri sayım başlar."}}}},

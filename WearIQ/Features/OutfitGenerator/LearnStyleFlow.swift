@@ -119,7 +119,7 @@ struct LearnStyleFlow: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.l) {
                 Image(systemName: "tshirt.fill")
                     .font(.system(size: 54))
-                    .foregroundStyle(Theme.accentGradient)
+                    .foregroundStyle(Color.accentColor)
                     .frame(maxWidth: .infinity)
                 Text("Learn your style").font(.largeTitle.bold())
                 VStack(alignment: .leading, spacing: Theme.Spacing.m) {

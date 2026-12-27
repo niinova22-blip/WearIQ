@@ -304,7 +304,7 @@ struct FabricCard: View {
                         Label("This size is already close-fitting and the fabric can shrink: consider one size up, or wash cold and dry flat.",
                               systemImage: "exclamationmark.triangle.fill")
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(Theme.warning)
                     }
                 }
             }

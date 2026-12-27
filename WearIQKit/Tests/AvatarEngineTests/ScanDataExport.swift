@@ -58,6 +58,9 @@ import WearIQCore
         let env = ProcessInfo.processInfo.environment
         let domain = ScanSimulator.Domain(rawValue: env["SCAN_DOMAIN"] ?? "normal") ?? .normal
         var subjects: [([String: String], BodySex)] = []
+        // NHANES is a test set unless asked for by person: then 70% of its heavy bodies
+        // train the model and the rest stay unseen.
+        let nhanesByPerson = env["SCAN_NHANES_SPLIT"] == "person"
         if env["SCAN_SOURCE"] == "nhanes" {
             // US civilians (NHANES 2017–2020) with BMI 30 and over, beyond most of ANSUR:
             // height, weight, waist and hip measured; the other targets the ANSUR
@@ -80,7 +83,7 @@ import WearIQCore
                     "waistcircumference": "\(waist * 10)", "buttockcircumference": "\(hip * 10)", "thighcircumference": "\(thigh * 10)",
                     "biacromialbreadth": "\(shoulder * 10)", "acromionradialelength": "\(arm * 10 * 0.56)",
                     "radialestylionlength": "\(arm * 10 * 0.44)", "crotchheight": "\(inseam * 10)", "weightkg": "\(w * 10)",
-                    "age": r["age"] ?? "", "forceSplit": "test",
+                    "age": r["age"] ?? "", "forceSplit": nhanesByPerson ? "" : "test",
                 ], sex))
             }
         } else {
@@ -94,7 +97,7 @@ import WearIQCore
             let (r, sex) = chosen[n]
             func d(_ k: String) -> Double { Double(r[k] ?? "") ?? 0 }
             let id = Int(d("subjectid"))
-            let split = r["forceSplit"] ?? Self.split(id)
+            let split = r["forceSplit"].flatMap { $0.isEmpty ? nil : $0 } ?? Self.split(id)
             let target = [d("stature") / 10, d("chestcircumference") / 10, d("waistcircumference") / 10,
                           d("buttockcircumference") / 10, d("thighcircumference") / 10, d("biacromialbreadth") / 10,
                           (d("acromionradialelength") + d("radialestylionlength")) / 10, d("crotchheight") / 10]

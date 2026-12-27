@@ -49,6 +49,8 @@ struct AvatarSceneView: UIViewRepresentable {
     var hidden: Set<Int> = []
     /// Without fit colours: each garment's own colour (from its product photo), by layer.
     var layerColors: [Int: UIColor] = [:]
+    /// The body's colour.
+    var tone = AvatarTone.mannequin
     /// Lets the screen take a picture of the scene for sharing.
     var snapshotter: AvatarSnapshotter?
 
@@ -66,7 +68,7 @@ struct AvatarSceneView: UIViewRepresentable {
         view.addGestureRecognizer(UIPinchGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pinch(_:))))
         snapshotter?.view = view
         context.coordinator.update(avatar, revision: revision, fitColors: fitColors, frame: frame, labels: labels,
-                                   hidden: hidden, layerColors: layerColors, model: labelModel, in: view)
+                                   hidden: hidden, layerColors: layerColors, tone: tone, model: labelModel, in: view)
         context.coordinator.turn(to: facing, turn: facingTurn)
         context.coordinator.frameBody(height: avatar.body.maxY, viewHeight: viewHeight, top: coveredTop, bottom: coveredBottom)
         return view
@@ -75,7 +77,7 @@ struct AvatarSceneView: UIViewRepresentable {
     func updateUIView(_ view: SCNView, context: Context) {
         snapshotter?.view = view
         context.coordinator.update(avatar, revision: revision, fitColors: fitColors, frame: frame, labels: labels,
-                                   hidden: hidden, layerColors: layerColors, model: labelModel, in: view)
+                                   hidden: hidden, layerColors: layerColors, tone: tone, model: labelModel, in: view)
         context.coordinator.turn(to: facing, turn: facingTurn)
         context.coordinator.frameBody(height: avatar.body.maxY, viewHeight: viewHeight, top: coveredTop, bottom: coveredBottom)
     }
@@ -189,20 +191,20 @@ struct AvatarSceneView: UIViewRepresentable {
 
         @MainActor
         func update(_ avatar: Avatar, revision: Int, fitColors: Bool, frame: Int?, labels: [SceneLabel],
-                    hidden: Set<Int> = [], layerColors: [Int: UIColor] = [:], model: LandmarkLabels, in view: SCNView) {
+                    hidden: Set<Int> = [], layerColors: [Int: UIColor] = [:],
+                    tone: AvatarTone = .mannequin, model: LandmarkLabels, in view: SCNView) {
             self.model = model
             let colorKey = layerColors.keys.sorted().map { k -> String in
                 var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
                 layerColors[k]!.getRed(&r, green: &g, blue: &b, alpha: &a)
                 return String(format: "%d:%.2f,%.2f,%.2f", k, r, g, b)
             }.joined(separator: ";")
-            let key = "\(revision)-\(fitColors)-\(frame ?? -1)-\(hidden.sorted())-\(colorKey)"
+            let key = "\(revision)\(tone.rawValue)-\(fitColors)-\(frame ?? -1)-\(hidden.sorted())-\(colorKey)"
             if key != shownKey {
                 let bodyChanged = shownKey?.split(separator: "-").first != key.split(separator: "-").first
                 shownKey = key
                 if bodyChanged || bodyNode.geometry == nil {
-                    let skin = Self.geometry(avatar.body, color: UIColor(red: 0.74, green: 0.75, blue: 0.77, alpha: 1),
-                                             roughness: 0.92)
+                    let skin = Self.geometry(avatar.body, color: tone.color, roughness: 0.92)
                     // The scanned-shape body is a few thousand triangles: smoothed on the GPU.
                     skin.subdivisionLevel = avatar.body.positions.count < 8000 ? 1 : 0
                     bodyNode.geometry = skin

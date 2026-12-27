@@ -96,16 +96,16 @@ struct BodyScanView: View {
                 .symbolEffect(.pulse, isActive: !ready)
                 .contentTransition(.symbolEffect(.replace))
             Text(ready ? String(localized: "Hold still…") : StationGuide.title(shot.station))
-                .font(.system(size: 36, weight: .heavy, design: .rounded))
+                .font(.system(size: 36, weight: .heavy, design: .serif))
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
                 .minimumScaleFactor(0.6)
             Text(shot.level.followUpTitle)
-                .font(.system(size: 22, weight: .semibold, design: .rounded))
+                .font(.system(size: 22, weight: .semibold, design: .serif))
                 .foregroundStyle(.white.opacity(0.8))
             Text(ready ? String(localized: "Measuring…") : shot.direction)
                 .multilineTextAlignment(.center)
-                .font(.system(size: 18, weight: .semibold, design: .rounded))
+                .font(.system(size: 18, weight: .semibold, design: .serif))
                 .foregroundStyle(.white.opacity(0.85))
         }
         .padding(Theme.Spacing.l)
@@ -127,7 +127,7 @@ struct BodyScanView: View {
 
     private func stepBadge(_ n: Int, active: Bool, title: LocalizedStringKey) -> some View {
         Label { Text(title) } icon: { Text("\(n)").monospacedDigit() }
-            .font(.system(size: 26, weight: active ? .heavy : .regular, design: .rounded))
+            .font(.system(size: 26, weight: active ? .heavy : .regular, design: .serif))
             .foregroundStyle(active ? .white : .white.opacity(0.5))
     }
 
@@ -152,7 +152,7 @@ struct BodyScanView: View {
             }
         case let .countdown(n):
             Text("\(n)")
-                .font(.system(size: 220, weight: .heavy, design: .rounded))
+                .font(.system(size: 220, weight: .heavy, design: .serif))
                 .foregroundStyle(.white)
                 .contentTransition(.numericText())
                 .shadow(color: .black.opacity(0.8), radius: 12)
@@ -167,7 +167,7 @@ struct BodyScanView: View {
             VStack(spacing: Theme.Spacing.m) {
                 ProgressView().tint(.white).controlSize(.large)
                 Text("Measuring on your device…")
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .font(.system(size: 28, weight: .bold, design: .serif))
                     .foregroundStyle(.white)
             }
             .padding(Theme.Spacing.l)
@@ -196,7 +196,7 @@ struct BodyScanView: View {
             Card {
                 Label("Your clothes may have been measured", systemImage: "tshirt.fill")
                     .font(.headline)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Theme.warning)
                 Text("Chest, waist and hips came out well above what your height, weight and age suggest. Loose clothes add several centimetres. For the right sizes, scan again in fitted clothes or underwear; the photos never leave your phone.")
                     .font(.subheadline)
                 Button("Scan again") { model.retry(); Task { await model.start() } }
@@ -211,7 +211,7 @@ struct BodyScanView: View {
                     .foregroundStyle(.green)
                     .symbolEffect(.bounce, value: model.stage)
                 Text("Scan complete")
-                    .font(.system(size: 36, weight: .heavy, design: .rounded))
+                    .font(.system(size: 36, weight: .heavy, design: .serif))
                     .foregroundStyle(.white)
             }
             .padding(Theme.Spacing.xl)
@@ -227,17 +227,17 @@ struct BodyScanView: View {
     private func clothingCard(_ findings: [ClothingCheck.Finding]) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             Label("Your clothes look loose", systemImage: "tshirt.fill")
-                .font(.system(size: 28, weight: .heavy, design: .rounded))
-                .foregroundStyle(.orange)
+                .font(.system(size: 28, weight: .heavy, design: .serif))
+                .foregroundStyle(Theme.warning)
             Text(findings.contains(.looseSleeves) && findings.contains(.looseTop)
                  ? "Your sleeves and top look loose, which adds centimetres to every measurement."
                  : findings.contains(.looseSleeves)
                  ? "Your sleeves look loose, which adds centimetres to the measurements."
                  : "Your top hides your waist, which adds centimetres to the measurements.")
-                .font(.system(size: 20, weight: .medium, design: .rounded))
+                .font(.system(size: 20, weight: .medium, design: .serif))
                 .foregroundStyle(.white)
             Text("Take it off or change into something fitted, then come back to the front position.")
-                .font(.system(size: 18, design: .rounded))
+                .font(.system(size: 18, design: .serif))
                 .foregroundStyle(.white.opacity(0.8))
             Button("I've changed, try again") { model.retryAfterChangingClothes() }
                 .buttonStyle(.primary)
@@ -258,14 +258,14 @@ struct BodyScanView: View {
                 ZStack {
                     Circle().stroke(.white.opacity(0.2), lineWidth: 7)
                     Circle().trim(from: 0, to: moving ? progress : 0)
-                        .stroke(.mint, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                        .stroke(.white, style: StrokeStyle(lineWidth: 7, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                         .animation(.linear(duration: 0.15), value: progress)
                     if moving {
                         Text(progress, format: .percent.precision(.fractionLength(0)))
                             .font(.title2.bold()).monospacedDigit()
                     } else if let n = model.turn.countdown {
-                        Text("\(n)").font(.system(size: 48, weight: .heavy, design: .rounded))
+                        Text("\(n)").font(.system(size: 48, weight: .heavy, design: .serif))
                             .contentTransition(.numericText())
                     } else {
                         Image(systemName: "figure.arms.open").font(.largeTitle)
@@ -273,13 +273,13 @@ struct BodyScanView: View {
                 }
                 .frame(width: 84, height: 84)
                 Text(message)
-                    .font(.system(size: 30, weight: .heavy, design: .rounded))
+                    .font(.system(size: 30, weight: .heavy, design: .serif))
                     .minimumScaleFactor(0.65)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             if moving {
                 Label("One full turn in 10 seconds", systemImage: "arrow.clockwise")
-                    .font(.headline).foregroundStyle(.mint)
+                    .font(.headline).foregroundStyle(.white)
             } else if model.turn.countdown == nil {
                 Text("The countdown starts when both hands are in view.")
                     .font(.headline).foregroundStyle(.white.opacity(0.85))
@@ -311,7 +311,7 @@ struct BodyScanView: View {
             Image(systemName: symbol)
                 .font(.system(size: 56, weight: .bold))
             Text(text)
-                .font(.system(size: 36, weight: .heavy, design: .rounded))
+                .font(.system(size: 36, weight: .heavy, design: .serif))
                 .minimumScaleFactor(0.6)
                 .lineLimit(3)
         }
@@ -428,7 +428,7 @@ private struct LevelLines: View {
                     .stroke(Color.white.opacity(0.7),
                             style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [5, 5]))
                     Text(level.title)
-                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                        .font(.system(size: 13, weight: .bold, design: .serif))
                         .foregroundStyle(Color.white.opacity(0.85))
                         .shadow(color: .black.opacity(0.8), radius: 3)
                         .position(point(l.right + pad, l.y, in: rect))
@@ -460,8 +460,8 @@ private struct FrameGuide: View {
                         p.move(to: from)
                         p.addLine(to: to)
                     }
-                    .stroke(Color.orange, style: StrokeStyle(lineWidth: 6, lineCap: .round))
-                    .shadow(color: .orange, radius: pulse ? 12 : 4)
+                    .stroke(Theme.warning, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                    .shadow(color: Theme.warning, radius: pulse ? 12 : 4)
                 }
             }
             .animation(.easeInOut(duration: 0.25), value: cut)

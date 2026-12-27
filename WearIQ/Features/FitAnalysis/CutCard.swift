@@ -41,7 +41,7 @@ struct CutCard: View {
                     Label("This fabric has no stretch, so a skinny leg can feel stiff. Between two sizes, take the larger one.",
                           systemImage: "exclamationmark.triangle.fill")
                         .font(.subheadline)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Theme.warning)
                 }
             }
         }

@@ -93,7 +93,7 @@ struct StyleAssistantView: View {
                             .padding(.vertical, 9)
                             .foregroundStyle(occasion == o ? .white : .primary)
                             .background {
-                                Capsule().fill(occasion == o ? AnyShapeStyle(Theme.accentGradient) : AnyShapeStyle(Theme.cardBackground))
+                                Capsule().fill(occasion == o ? AnyShapeStyle(Theme.accentFill) : AnyShapeStyle(Theme.cardBackground))
                             }
                     }
                     .buttonStyle(.plain)
@@ -130,7 +130,7 @@ struct StyleAssistantView: View {
                 Button { toggleSaved(outfit) } label: {
                     Image(systemName: isSaved(outfit) ? "heart.fill" : "heart")
                         .font(.title2)
-                        .foregroundStyle(isSaved(outfit) ? .pink : .secondary)
+                        .foregroundStyle(isSaved(outfit) ? Color.accentColor : .secondary)
                         .frame(width: 54, height: 54)
                         .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
@@ -230,7 +230,7 @@ struct StyleAssistantView: View {
         VStack(spacing: Theme.Spacing.m) {
             Image(systemName: "sparkles")
                 .font(.system(size: 44))
-                .foregroundStyle(Theme.accentGradient)
+                .foregroundStyle(Color.accentColor)
             Text("No outfit for this yet").font(.title3.bold())
             Text("Add at least a top and a bottom (or a dress) that suit this occasion and season.")
                 .font(.callout)
@@ -348,7 +348,7 @@ private struct ScoreBadge: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
             .foregroundStyle(.white)
-            .background(Theme.accentGradient, in: Capsule())
+            .background(Theme.accentFill, in: Capsule())
     }
 }
 
@@ -431,8 +431,7 @@ struct StyleLockedView: View {
                         .font(.system(size: 46, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(width: 96, height: 96)
-                        .background(Theme.accentGradient, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-                        .shadow(color: Theme.berry.opacity(0.35), radius: 18, y: 8)
+                        .background(Theme.accentFill, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
                     Text("Your personal stylist").font(.title.bold()).multilineTextAlignment(.center)
                     Text("Style is part of Premium, with unlimited checks and no ads.")
                         .font(.subheadline)

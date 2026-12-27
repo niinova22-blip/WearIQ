@@ -112,7 +112,7 @@ struct QuickCheckSheet: View {
             .foregroundStyle(selected ? .white : .primary)
             .background {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(selected ? AnyShapeStyle(Theme.accentGradient) : AnyShapeStyle(Theme.cardBackground))
+                    .fill(selected ? AnyShapeStyle(Theme.accentFill) : AnyShapeStyle(Theme.cardBackground))
             }
         }
         .buttonStyle(.plain)

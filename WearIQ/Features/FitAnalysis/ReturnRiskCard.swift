@@ -36,7 +36,7 @@ struct ReturnRiskCard: View {
                       : String(localized: "Swimwear and underwear usually can't be returned once opened, and this size isn't a sure fit. Measure yourself with a tape or ask the store before ordering."),
                       systemImage: "exclamationmark.shield.fill")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(risk.level == .low ? Color.orange : Color.red)
+                    .foregroundStyle(risk.level == .low ? Theme.warning : Color.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -67,7 +67,7 @@ extension ReturnRisk.Level {
     var color: Color {
         switch self {
         case .low: .green
-        case .medium: .orange
+        case .medium: Theme.warning
         case .high: .red
         }
     }

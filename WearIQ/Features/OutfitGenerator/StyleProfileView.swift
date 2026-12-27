@@ -58,12 +58,12 @@ struct StyleProfileCard: View {
                                     title: profile.vibe.title,
                                     subtitle: a.suitsChosen ? String(localized: "Suits your build")
                                         : a.bestVibes.first.map { String(localized: "\($0.title) may suit you better") } ?? "",
-                                    tint: a.suitsChosen ? .green : .orange,
+                                    tint: a.suitsChosen ? Theme.good : Theme.warning,
                                     expanded: $expandedSections.contains("vibe")) {
                         Text(profile.vibe.pieces).styleBody()
                         if !a.suitsChosen, let better = a.bestVibes.first {
                             Text("\(profile.vibe.title) works with care; \(better.title) may suit you better.")
-                                .font(.subheadline.weight(.semibold)).foregroundStyle(.orange)
+                                .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.warning)
                             Text(better.pieces).styleBody()
                         }
                     }

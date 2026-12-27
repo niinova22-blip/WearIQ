@@ -83,7 +83,7 @@ struct MeasurementReviewView: View {
                     if braSizeInvalid {
                         Text("Couldn't read that size; write the band and the cup, like 75B.")
                             .font(.footnote)
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(Theme.warning)
                     }
                 } header: {
                     Text("Bra size (optional)")
@@ -149,11 +149,11 @@ struct MeasurementReviewView: View {
                 if let v = model.value(d), v.source == .estimated, let seen = model.profile.rejectedScans?[d] {
                     Text("Estimated · the scan read \(Int(seen.rounded())) cm, which doesn't fit your height and weight")
                         .font(.caption)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Theme.warning)
                 } else if let v = model.value(d) {
                     Text(v.source == .scan ? v.confidence.title : v.source.title)
                         .font(.caption)
-                        .foregroundStyle((v.confidence == .low && v.source == .scan) || v.source == .estimated ? .orange : .secondary)
+                        .foregroundStyle((v.confidence == .low && v.source == .scan) || v.source == .estimated ? Theme.warning : .secondary)
                     if v.source == .scan, let range = model.range(d) {
                         Text(rangeText(range, cover: model.profile.assessment(d)?.clothing))
                             .font(.caption2)

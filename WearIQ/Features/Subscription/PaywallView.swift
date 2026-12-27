@@ -98,8 +98,8 @@ struct PaywallView: View {
                                         Text("Save \(saving)%")
                                             .font(.caption.weight(.bold))
                                             .padding(.horizontal, 7).padding(.vertical, 2)
-                                            .background(Theme.gold, in: Capsule())
-                                            .foregroundStyle(.black)
+                                            .background(.white, in: Capsule())
+                                            .foregroundStyle(Theme.accentFill)
                                     }
                                 }
                                 if yearly, trialEligible, product.subscription?.introductoryOffer?.paymentMode == .freeTrial {
@@ -122,7 +122,7 @@ struct PaywallView: View {
                         .foregroundStyle(yearly ? Color.white : Color.primary)
                         .background {
                             if yearly {
-                                RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.accentGradient)
+                                RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.accentFill)
                             } else {
                                 RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 1.5)
                             }
@@ -165,8 +165,8 @@ extension PaywallView {
                         Text("Save \(saving)%")
                             .font(.caption.weight(.bold))
                             .padding(.horizontal, 7).padding(.vertical, 2)
-                            .background(Theme.gold, in: Capsule())
-                            .foregroundStyle(.black)
+                            .background(.white, in: Capsule())
+                            .foregroundStyle(Theme.accentFill)
                     }
                 }
                 Text(detail).font(.subheadline).opacity(0.9)
@@ -178,7 +178,7 @@ extension PaywallView {
         .foregroundStyle(yearly ? Color.white : Color.primary)
         .background {
             if yearly {
-                RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.accentGradient)
+                RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.accentFill)
             } else {
                 RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 1.5)
             }

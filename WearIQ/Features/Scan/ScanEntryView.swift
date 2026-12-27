@@ -86,7 +86,7 @@ struct ScanEntryView: View {
     private var linkCard: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             Text("Will it fit you?")
-                .font(.system(.title2, design: .rounded, weight: .bold))
+                .font(.system(.title2, design: .serif, weight: .bold))
             Text("Paste a product link to check its cut, fabric and size chart.")
                 .font(.subheadline)
                 .opacity(0.85)
@@ -99,7 +99,7 @@ struct ScanEntryView: View {
                 }
                 .buttonBorderShape(.capsule)
                 .tint(.white)
-                .foregroundStyle(Theme.plum)
+                .foregroundStyle(Color.accentColor)
             }
             HStack(spacing: Theme.Spacing.s) {
                 Image(systemName: "link").foregroundStyle(.secondary)
@@ -137,7 +137,7 @@ struct ScanEntryView: View {
                 }
                 .font(.headline)
                 .frame(maxWidth: .infinity, minHeight: 50)
-                .foregroundStyle(Theme.plum)
+                .foregroundStyle(Color.accentColor)
                 .background(.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             .disabled(linkText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || readingPhoto || lookingUpBarcode)
@@ -163,8 +163,7 @@ struct ScanEntryView: View {
         .foregroundStyle(.white)
         .padding(Theme.Spacing.l)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.accentGradient, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .shadow(color: Theme.berry.opacity(0.3), radius: 18, y: 10)
+        .background(Theme.accentFill, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
     }
 
     private var quickTile: some View {
@@ -184,7 +183,7 @@ struct ScanEntryView: View {
             ShoppingMemoryView()
         } label: {
             HStack(spacing: Theme.Spacing.m) {
-                Image(systemName: "safari.fill").font(.title2).foregroundStyle(Theme.gold)
+                Image(systemName: "safari.fill").font(.title2).foregroundStyle(Color.accentColor)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("No pasting with Safari").font(.subheadline.weight(.semibold))
                     Text("Turn on the WearIQ extension and your size shows on every clothing page.")
@@ -244,7 +243,7 @@ struct ScanEntryView: View {
     private var statusMessages: some View {
         ForEach([barcodeError, photoError].compactMap { $0 }, id: \.self) { message in
             Label(message, systemImage: "exclamationmark.triangle")
-                .font(.subheadline).foregroundStyle(.orange)
+                .font(.subheadline).foregroundStyle(Theme.warning)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }

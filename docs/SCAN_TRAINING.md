@@ -174,3 +174,20 @@ python scripts/scan_training/detail_girths.py
 ```
 
 Teşhis için `SCAN_OFF=levels,hair,camera,mask,sway` etkileri tek tek kapatır.
+
+## 9. Kilolu sivillerle yeniden eğitim (2026-12-27)
+
+§5'teki "çok kilolu vücutlarda 1,5–2 cm küçük okuma" için NHANES BMI 30+ kişilerinin kişi bazında %70'i eğitime alındı (`SCAN_NHANES_SPLIT=person`), %15'i doğrulamaya, %15'i yalnızca sınava ayrıldı. §2'de NHANES'in eğitim etiketi olarak kullanılmadığı yazıyor; etiketler hâlâ simüle edilen mesh'in mezura çevresi, NHANES yalnızca gövde şeklini (boy, kilo, bel, kalça ölçülmüş, göğüs tahmin) belirliyor.
+
+Eski ve yeni ağırlıklar aynı test kişilerinde, cm MAE (eski → yeni):
+
+| Küme | n | Göğüs | Bel | Kalça |
+|---|---:|---|---|---|
+| NHANES BMI 30+, normal | 414 | 2,19 → 0,73 | 2,17 → 1,40 | 1,97 → 1,02 |
+| NHANES BMI 30+, görülmemiş koşullar | 414 | 2,34 → 1,07 | 2,92 → 2,58 | 2,69 → 1,85 |
+| ANSUR, normal | 961 | 1,24 → 1,26 | 1,34 → 1,36 | 1,16 → 1,18 |
+| ANSUR, kaydırılmış | 961 | 1,64 → 1,63 | 1,79 → 1,82 | 1,37 → 1,36 |
+| ANSUR, görülmemiş | 961 | 1,73 → 1,69 | 1,82 → 1,84 | 1,46 → 1,48 |
+| ANSUR içinde BMI 30+, görülmemiş | 191 | 1,55 → 1,63 | 1,83 → 1,80 | 1,59 → 1,73 |
+
+Kazanç sivil kilolu vücutlarda; ANSUR'da fark küçük, yalnız ANSUR'un kilolu (çoğu kaslı) alt grubunda kalça 0,14 cm kötüleşti. **Tümü simülasyondur**, gerçek telefonda mezurayla sınanmadı.

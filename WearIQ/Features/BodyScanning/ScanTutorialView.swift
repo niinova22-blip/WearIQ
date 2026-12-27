@@ -62,7 +62,7 @@ struct ScanTutorialView: View {
                                 .font(.caption.monospacedDigit().weight(.bold))
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 10).padding(.vertical, 5)
-                                .background(Theme.accentGradient, in: Capsule())
+                                .background(Theme.accentFill, in: Capsule())
                                 .padding(10)
                         }
                     }
@@ -76,7 +76,7 @@ struct ScanTutorialView: View {
                 HStack(spacing: 6) {
                     ForEach(Step.allCases, id: \.self) { s in
                         Capsule()
-                            .fill(s.rawValue <= step.rawValue ? AnyShapeStyle(Theme.accentGradient) : AnyShapeStyle(Color.secondary.opacity(0.25)))
+                            .fill(s.rawValue <= step.rawValue ? AnyShapeStyle(Theme.accentFill) : AnyShapeStyle(Color.secondary.opacity(0.25)))
                             .frame(width: s == step ? 18 : 6, height: 6)
                             .animation(.spring(duration: 0.35), value: step.rawValue)
                     }
@@ -150,7 +150,7 @@ private final class TutorialScene: NSObject, SCNSceneRendererDelegate, @unchecke
     private let lean: Float = -0.16
 
     private static let coral = UIColor(red: 1.0, green: 0.52, blue: 0.42, alpha: 1)
-    private static let pink = UIColor(red: 0.93, green: 0.32, blue: 0.52, alpha: 1)
+    private static let pink = UIColor(red: 0.48, green: 0.27, blue: 0.50, alpha: 1)
 
     init(start: Date) {
         self.start = start

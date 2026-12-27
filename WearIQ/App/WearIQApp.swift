@@ -1,5 +1,6 @@
 import SwiftData
 import SwiftUI
+import UIKit
 import UserNotifications
 
 @main
@@ -9,12 +10,26 @@ struct WearIQApp: App {
 
     init() {
         NavigationHaptics.install()
+        Self.useSerifTitles()
         let container = AppContainer.live()
         _container = State(initialValue: container)
         ProductTracker.registerBackgroundTask(container: container.modelContainer)
         UNUserNotificationCenter.current().delegate = NotificationRouter.shared
         NotificationRouter.shared.onPurchase = { [container] token in container.pendingPurchaseToken = token }
         AppShortcuts.container = container
+    }
+
+    /// Screen titles in the system's serif (New York), the one typographic signature;
+    /// everything else stays in San Francisco.
+    private static func useSerifTitles() {
+        func serif(_ style: UIFont.TextStyle) -> UIFont {
+            let base = UIFontDescriptor.preferredFontDescriptor(withTextStyle: style)
+            let traits = base.withSymbolicTraits(.traitBold) ?? base
+            return UIFont(descriptor: traits.withDesign(.serif) ?? traits, size: 0)
+        }
+        let bar = UINavigationBar.appearance()
+        bar.largeTitleTextAttributes = [.font: serif(.largeTitle)]
+        bar.titleTextAttributes = [.font: serif(.headline)]
     }
 
     var body: some Scene {

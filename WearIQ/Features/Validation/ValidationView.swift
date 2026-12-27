@@ -49,7 +49,7 @@ struct ValidationView: View {
                             let taped = ValidationReport.dimensions.filter { record.tape($0) != nil }.count
                             Text(taped == 0 ? String(localized: "No tape yet") : String(localized: "\(taped) taped"))
                                 .font(.caption)
-                                .foregroundStyle(taped == 0 ? .orange : .secondary)
+                                .foregroundStyle(taped == 0 ? Theme.warning : .secondary)
                         }
                     }
                 }
@@ -84,7 +84,7 @@ private struct ValidationResultsSection: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("\(report.records) scans of \(report.participants) people with tape values compared.")
                 if report.syntheticLeftOut > 0 {
-                    Text("\(report.syntheticLeftOut) synthetic record(s) left out.").foregroundStyle(.orange)
+                    Text("\(report.syntheticLeftOut) synthetic record(s) left out.").foregroundStyle(Theme.warning)
                 }
                 Text("A is the app's scan, with engine C's correction for the camera's perspective; C alone is shown beside it.")
                     .foregroundStyle(.secondary)

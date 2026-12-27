@@ -247,8 +247,8 @@ struct ARHeightCheckView: View {
             ARCameraFeed(session: model.session).ignoresSafeArea()
             VStack(alignment: .leading, spacing: 8) {
                 Text(instruction).font(.headline)
-                if let note = model.trackingNote { Text(note).foregroundStyle(.orange) }
-                if model.personCutOff { Text("Head or feet are out of the picture: step back.").foregroundStyle(.orange) }
+                if let note = model.trackingNote { Text(note).foregroundStyle(Theme.warning) }
+                if model.personCutOff { Text("Head or feet are out of the picture: step back.").foregroundStyle(Theme.warning) }
                 if let s = model.lastStature, let d = model.lastDistance, model.stage != .done {
                     Text(String(format: "%.1f cm · %.2f m", s, d)).font(.subheadline.monospacedDigit())
                 }

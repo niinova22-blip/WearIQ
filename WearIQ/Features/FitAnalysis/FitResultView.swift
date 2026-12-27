@@ -1,6 +1,7 @@
 import FitEngine
 import OutfitRecommendationEngine
 import ProductMeasurementParser
+import StoreKit
 import SwiftUI
 import WearIQCore
 
@@ -34,6 +35,7 @@ struct FitResultView: View {
     @State private var showPaywall = false
     @Environment(AppContainer.self) private var container
     @Environment(\.openURL) private var openURL
+    @Environment(\.requestReview) private var requestReview
 
     init(saved: SavedAnalysis) {
         self.init(productName: saved.productName, brand: saved.brand, imageURL: saved.imageURL,
@@ -105,7 +107,16 @@ struct FitResultView: View {
         .onAppear {
             guard !revealed else { return }
             revealed = true
-            if case .size = analysis.recommendation { AppSounds.shared.play(.success) }
+            if case .size = analysis.recommendation {
+                AppSounds.shared.play(.success)
+                if isSaved, ReviewPrompt.countResult() {
+                    // After the result has been read, not over it as it appears.
+                    Task {
+                        try? await Task.sleep(for: .seconds(3))
+                        requestReview()
+                    }
+                }
+            }
         }
         .sensoryFeedback(.success, trigger: revealed) { _, now in now && analysis.recommendedSize != nil }
         .navigationTitle("Fit analysis")
@@ -167,14 +178,14 @@ struct FitResultView: View {
             HStack(alignment: .center, spacing: Theme.Spacing.m) {
                 if case let .size(label, _) = analysis.recommendation {
                     Text(label)
-                        .font(.system(size: 44, weight: .bold, design: .rounded))
+                        .font(.system(size: 44, weight: .bold, design: .serif))
                         .scaleEffect(revealed ? 1 : 0.6)
                         .opacity(revealed ? 1 : 0)
                         .animation(.spring(response: 0.45, dampingFraction: 0.6), value: revealed)
                         .minimumScaleFactor(0.5)
                         .foregroundStyle(.white)
                         .frame(width: 92, height: 92)
-                        .background(Theme.accentGradient, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+                        .background(Theme.accentFill, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
                         .shadow(color: Color.accentColor.opacity(0.35), radius: 16, y: 8)
                         .accessibilityHidden(true)
                 }
@@ -202,7 +213,7 @@ struct FitResultView: View {
                       : String(localized: "Your tag says \(tagSize); \(recommended) should fit you better."),
                       systemImage: tagSize == recommended ? "checkmark.seal.fill" : "arrow.left.arrow.right")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(tagSize == recommended ? Color.green : Color.orange)
+                    .foregroundStyle(tagSize == recommended ? Color.green : Theme.warning)
             }
             Text(FitExplanation.text(for: analysis))
                 .font(.callout)
@@ -238,7 +249,7 @@ struct FitResultView: View {
                         .padding(.horizontal, Theme.Spacing.s)
                         .background {
                             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(selectedLabel == size.label ? AnyShapeStyle(Theme.accentGradient) : AnyShapeStyle(Theme.cardBackground))
+                                .fill(selectedLabel == size.label ? AnyShapeStyle(Theme.accentFill) : AnyShapeStyle(Theme.cardBackground))
                         }
                         .foregroundStyle(selectedLabel == size.label ? .white : .primary)
                     }

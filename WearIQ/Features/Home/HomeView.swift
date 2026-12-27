@@ -18,10 +18,7 @@ struct HomeView: View {
                 PendingPurchasesCard()
                 ShoppingMemoryCard()
                 WeightChangeCard()
-                HStack(spacing: Theme.Spacing.m) {
-                    quotaTile
-                    profileTile
-                }
+                statusCard
                 if !mine.isEmpty { recentCard }
             }
             .padding(Theme.Spacing.m)
@@ -42,61 +39,61 @@ struct HomeView: View {
     private var heroCard: some View {
         Button { selectTab(.scan) } label: {
             VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-                Image(systemName: "tshirt.fill")
-                    .font(.system(size: 30, weight: .semibold))
                 Text("Will it fit you?")
-                    .font(.system(.title, design: .rounded, weight: .bold))
+                    .font(.system(.largeTitle, design: .serif))
                 Text("Paste a product link and see your size in seconds.")
                     .font(.callout)
-                    .opacity(0.85)
-                HStack {
-                    Text("Check a garment").font(.headline)
-                    Image(systemName: "arrow.right")
-                }
-                .padding(.horizontal, Theme.Spacing.m)
-                .padding(.vertical, 10)
-                .background(.white.opacity(0.2), in: Capsule())
+                    .opacity(0.8)
+                Text("Check a garment")
+                    .font(.headline)
+                    .foregroundStyle(Theme.accentFill)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .background(.white, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+                    .padding(.top, Theme.Spacing.s)
             }
             .foregroundStyle(.white)
             .padding(Theme.Spacing.l)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.accentGradient, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-            .shadow(color: Color.accentColor.opacity(0.3), radius: 20, y: 10)
+            .background(Theme.accentFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .sensoryFeedback(.impact(weight: .light), trigger: analyses.count)
     }
 
-    private var quotaTile: some View {
+    private var statusCard: some View {
         Card {
-            if container.isPremium {
-                Image(systemName: "crown.fill").font(.title2).foregroundStyle(.yellow)
-                Text("Premium").font(.headline)
-                Text("Unlimited").font(.footnote).foregroundStyle(.secondary)
-            } else {
-                Text("\(remaining)/\(container.quota.dailyLimit)")
-                    .font(.system(.title, design: .rounded, weight: .bold))
-                    .contentTransition(.numericText())
-                Text("Scans left today").font(.footnote).foregroundStyle(.secondary)
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var profileTile: some View {
-        Button { selectTab(.profile) } label: {
-            Card {
-                Image(systemName: "figure.stand").font(.title2).foregroundStyle(.tint)
-                if let profile = profiles.of(container.activePersonID).first?.profile {
-                    Text("Body profile").font(.headline)
-                    Text("\(profile.values.count) measurements").font(.footnote).foregroundStyle(.secondary)
+            HStack {
+                if container.isPremium {
+                    Label("Premium", systemImage: "crown")
+                    Spacer()
+                    Text("Unlimited").foregroundStyle(.secondary)
                 } else {
-                    Text("Body profile").font(.headline)
-                    Text("Set up").font(.footnote).foregroundStyle(.tint)
+                    Label("Scans left today", systemImage: "viewfinder")
+                    Spacer()
+                    Text("\(remaining)/\(container.quota.dailyLimit)")
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .contentTransition(.numericText())
                 }
             }
+            .accessibilityElement(children: .combine)
+            Divider()
+            Button { selectTab(.profile) } label: {
+                HStack {
+                    Label("Body profile", systemImage: "figure.stand")
+                    Spacer()
+                    if let profile = profiles.of(container.activePersonID).first?.profile {
+                        Text("\(profile.values.count) measurements").foregroundStyle(.secondary)
+                    } else {
+                        Text("Set up").foregroundStyle(.tint)
+                    }
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .frame(minHeight: 32)
         }
-        .buttonStyle(.plain)
     }
 
     private var recentCard: some View {

@@ -22,18 +22,19 @@ struct AvatarCanvas: View {
     var hidden: Set<Int> = []
     var layerColors: [Int: UIColor] = [:]
     var snapshotter: AvatarSnapshotter?
+    @AppStorage(AvatarTone.storageKey) private var tone = AvatarTone.mannequin
 
     var body: some View {
         if #available(iOS 18.0, *), !AvatarRealityView.unavailable {
             AvatarRealityView(avatar: avatar, revision: revision, fitColors: fitColors, frame: frame, labels: labels,
                               labelModel: labelModel, facing: facing, facingTurn: facingTurn, viewHeight: viewHeight,
                               coveredTop: coveredTop, coveredBottom: coveredBottom, hidden: hidden,
-                              layerColors: layerColors, snapshotter: snapshotter)
+                              layerColors: layerColors, tone: tone, snapshotter: snapshotter)
         } else {
             AvatarSceneView(avatar: avatar, revision: revision, fitColors: fitColors, frame: frame, labels: labels,
                             labelModel: labelModel, facing: facing, facingTurn: facingTurn, viewHeight: viewHeight,
                             coveredTop: coveredTop, coveredBottom: coveredBottom, hidden: hidden,
-                            layerColors: layerColors, snapshotter: snapshotter)
+                            layerColors: layerColors, tone: tone, snapshotter: snapshotter)
         }
     }
 }
@@ -63,6 +64,7 @@ struct AvatarRealityView: UIViewRepresentable {
     var coveredBottom: CGFloat = 0
     var hidden: Set<Int> = []
     var layerColors: [Int: UIColor] = [:]
+    var tone = AvatarTone.mannequin
     var snapshotter: AvatarSnapshotter?
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -87,7 +89,7 @@ struct AvatarRealityView: UIViewRepresentable {
     private func update(_ view: ARView, _ coordinator: Coordinator) {
         snapshotter?.arView = view
         coordinator.update(avatar, revision: revision, fitColors: fitColors, frame: frame, labels: labels,
-                           hidden: hidden, layerColors: layerColors, model: labelModel)
+                           hidden: hidden, layerColors: layerColors, tone: tone, model: labelModel)
         coordinator.turn(to: facing, turn: facingTurn)
         coordinator.frameBody(height: avatar.body.maxY, viewHeight: viewHeight, top: coveredTop, bottom: coveredBottom)
     }
@@ -189,7 +191,7 @@ struct AvatarRealityView: UIViewRepresentable {
         // MARK: Content
 
         func update(_ avatar: Avatar, revision: Int, fitColors: Bool, frame: Int?, labels: [SceneLabel],
-                    hidden: Set<Int>, layerColors: [Int: UIColor], model: LandmarkLabels) {
+                    hidden: Set<Int>, layerColors: [Int: UIColor], tone: AvatarTone, model: LandmarkLabels) {
             self.model = model
             self.labels = labels
             let colorKey = layerColors.keys.sorted().map { k -> String in
@@ -197,17 +199,17 @@ struct AvatarRealityView: UIViewRepresentable {
                 layerColors[k]!.getRed(&r, green: &g, blue: &b, alpha: &a)
                 return String(format: "%d:%.2f,%.2f,%.2f", k, r, g, b)
             }.joined(separator: ";")
-            let key = "\(revision)-\(fitColors)-\(frame ?? -1)-\(hidden.sorted())-\(colorKey)"
+            let key = "\(revision)\(tone.rawValue)-\(fitColors)-\(frame ?? -1)-\(hidden.sorted())-\(colorKey)"
             guard key != shownKey else { return }
             let bodyChanged = shownKey?.split(separator: "-").first != key.split(separator: "-").first
             shownKey = key
             if bodyChanged || bodyEntity.model == nil {
                 var skin = PhysicallyBasedMaterial()
-                skin.baseColor = .init(tint: UIColor(red: 0.74, green: 0.75, blue: 0.77, alpha: 1))
+                skin.baseColor = .init(tint: tone.color)
                 skin.roughness = .init(floatLiteral: 0.92)
                 skin.metallic = .init(floatLiteral: 0)
                 if let mesh = Self.resource(avatar.body.positions, normals: avatar.body.normals, indices: avatar.body.indices,
-                                            colors: nil, uniform: SIMD4(0.74, 0.75, 0.77, 1), sway: []) {
+                                            colors: nil, uniform: tone.rgba, sway: []) {
                     bodyEntity.model = ModelComponent(mesh: mesh, materials: [skin])
                 }
             }

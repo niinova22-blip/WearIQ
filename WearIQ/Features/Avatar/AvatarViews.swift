@@ -46,6 +46,7 @@ extension AvatarFitMapper {
 /// can be worn with it, a top with trousers, from the garments analysed before. The
 /// zone-by-zone simulation report and the size comparison are Premium.
 struct AvatarFitView: View {
+    @AppStorage(AvatarTone.storageKey) private var tone = AvatarTone.mannequin
     let analysis: FitAnalysis
     let spec: GarmentSpec
     @State var sizeLabel: String
@@ -199,6 +200,15 @@ struct AvatarFitView: View {
                               systemImage: showsFitColors ? "paintpalette" : "circle.lefthalf.filled")
                     }
                     .disabled(productColor == nil && showsFitColors)
+                }
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu {
+                        Picker("Skin tone", selection: $tone) {
+                            ForEach(AvatarTone.allCases) { Text($0.title).tag($0) }
+                        }
+                    } label: {
+                        Label("Skin tone", systemImage: "figure.arms.open")
+                    }
                 }
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
@@ -534,7 +544,7 @@ struct AvatarFitView: View {
                         let p = placements[i]
                         HStack(alignment: .firstTextBaseline) {
                             Image(systemName: p.usual ? "ruler" : "exclamationmark.circle")
-                                .foregroundStyle(p.usual ? Color.secondary : Color.orange)
+                                .foregroundStyle(p.usual ? Color.secondary : Theme.warning)
                             Text(p.edge.title)
                             Spacer()
                             Text(p.text + (p.estimated ? " " + String(localized: "(estimated)") : ""))
@@ -574,7 +584,7 @@ struct AvatarFitView: View {
                 .font(.footnote)
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                .background(Theme.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
             }
         }
     }
@@ -768,7 +778,7 @@ struct AvatarFitView: View {
                             Spacer()
                             if !drape.uncertainZones.isEmpty {
                                 Text("depends on \(drape.uncertainZones.map(\.title).joined(separator: ", "))")
-                                    .font(.caption2).foregroundStyle(.orange).lineLimit(1)
+                                    .font(.caption2).foregroundStyle(Theme.warning).lineLimit(1)
                             }
                         }
                     }

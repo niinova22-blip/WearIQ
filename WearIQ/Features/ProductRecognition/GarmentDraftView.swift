@@ -131,7 +131,7 @@ struct GarmentDraftView: View {
             if let note = chartNote {
                 Label(note, systemImage: draft.chartSource == .standard ? "info.circle" : "checkmark.seal")
                     .font(.footnote)
-                    .foregroundStyle(draft.chartSource == .standard ? .orange : .secondary)
+                    .foregroundStyle(draft.chartSource == .standard ? Theme.warning : .secondary)
             }
             Button("Show and edit the size chart") { showTable = true }
         } header: {
@@ -196,7 +196,9 @@ struct GarmentDraftView: View {
             if draft.chartSections.count > 1 {
                 Picker("Table", selection: Binding(get: { draft.selectedSection ?? 0 }, set: { draft.selectSection($0) })) {
                     ForEach(Array(draft.chartSections.enumerated()), id: \.offset) { i, section in
-                        Text(section.title ?? String(localized: "Table \(i + 1)")).tag(i)
+                        // Untitled tables are told apart by the sizes they hold.
+                        Text(section.title ?? [String(localized: "Table \(i + 1)"), section.chart.sizes.first?.label,
+                                               section.chart.sizes.last?.label].compactMap { $0 }.joined(separator: " ")).tag(i)
                     }
                 }
             }
@@ -210,7 +212,7 @@ struct GarmentDraftView: View {
             .disabled(readingPhoto)
             ForEach(Array(draft.chartWarnings.enumerated()), id: \.offset) { _, warning in
                 if let text = warning.message {
-                    Label(text, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange)
+                    Label(text, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(Theme.warning)
                 }
             }
         } header: {

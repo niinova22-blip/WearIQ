@@ -313,25 +313,26 @@ public struct SizeChartParser: Sendable {
     /// The Turkish–English textile dictionary: what each row or column heading means.
     /// Lines are folded (no case, no Turkish dots or accents) before matching.
     private static let labelMap: [(GarmentDimension, [String])] = [
-        (.shoulderWidth, ["omuz", "shoulder"]),
-        (.sleeveLength, ["kol", "sleeve"]),
-        (.chest, ["gogus", "chest", "bust"]),
-        (.waist, ["bel", "waist"]),
-        (.hip, ["kalca", "basen", "hip", "seat"]),
+        (.shoulderWidth, ["omuz", "shoulder", "schulter", "epaule", "hombro", "spalla"]),
+        (.sleeveLength, ["kol", "sleeve", "armel", "manche", "manga", "manica"]),
+        (.chest, ["gogus", "chest", "bust", "brust", "poitrine", "pecho", "petto"]),
+        (.waist, ["bel", "waist", "taillen", "tour de taille", "cintura", "girovita"]),
+        (.hip, ["kalca", "basen", "hip", "seat", "huft", "hanches", "cadera", "fianchi"]),
         (.thigh, ["uyluk", "baldir", "thigh"]),
-        (.inseam, ["ic bacak", "ic boy", "ic dikis", "inseam", "inside leg", "inner leg", "paca boyu"]),
+        (.inseam, ["ic bacak", "ic boy", "ic dikis", "inseam", "inside leg", "inner leg", "paca boyu",
+                  "innenbein", "entrejambe", "entrepierna"]),
         (.outseam, ["dis bacak", "dis boy", "dis dikis", "outseam", "outside leg"]),
         // After the lengths: "paça boyu" is the inseam, "paça" alone the hem's width.
         (.legOpening, ["paca genis", "paca eni", "paca acik", "paca cevre", "leg opening", "leg width at hem",
                        "bottom opening", "hem opening"]),
         (.frontRise, ["on ag", "bel yuksek", "front rise"]),
-        (.bodyLength, ["boy", "length", "uzunluk"]),
+        (.bodyLength, ["boy", "length", "uzunluk", "lange", "longueur", "lunghezza"]),
     ]
 
     /// Order matters: "iç bacak" must win over the generic "boy"/"length".
     /// Rows that name a body part but measure something we don't use (sleeve or leg
     /// opening width, back width); without this "Kol genişliği" would be read as sleeve length.
-    private static let notMeasured = ["kol genis", "sleeve width", "bicep", "pazu",
+    private static let notMeasured = ["kol evi", "kolevi", "armhole", "kol oyun", "kol agzi", "manchette", "kol genis", "sleeve width", "bicep", "pazu",
                                       "etek genis", "bilek", "sirt genis", "back width", "yaka",
                                       // The back rise isn't the front one, and a rise isn't the waist.
                                       "arka ag", "back rise", "arka bel yuksek", "arkadan bel yuksek", "kasik",
@@ -340,6 +341,8 @@ public struct SizeChartParser: Sendable {
 
     static func dimension(for line: String) -> GarmentDimension? {
         if notMeasured.contains(where: line.contains) { return nil }
+        // "Koltuk altı" (armpit to armpit) is the chest's width; it starts like "kol", the sleeve.
+        if ["koltuk alti", "koltukalti", "pit to pit", "armpit"].contains(where: line.contains) { return .chest }
         // "Paça" and "Rise" alone head a column or a row: the hem's width and the front
         // rise. Inside a name ("Dar Paça Jean", "High Rise Skinny") they are the cut.
         if line.range(of: #"^\s*paca\b(?!\s*boy)[^a-z]*$|^\s*paca\b(?!\s*boy)\s*[\d(]"#, options: .regularExpression) != nil {

@@ -229,13 +229,12 @@ struct ScanGuideView: View {
     private var hero: some View {
         HStack(spacing: Theme.Spacing.m) {
             ZStack {
-                Circle().fill(Theme.accentGradient).frame(width: 64, height: 64)
+                Circle().fill(Theme.accentFill).frame(width: 64, height: 64)
                 Image(systemName: "figure.arms.open")
                     .font(.system(size: 30, weight: .semibold))
                     .foregroundStyle(.white)
                     .symbolEffect(.pulse, options: .repeating)
             }
-            .shadow(color: .pink.opacity(0.35), radius: 12, y: 6)
             VStack(alignment: .leading, spacing: 4) {
                 Text("About a minute").font(.title2.bold())
             }
@@ -261,7 +260,7 @@ struct ScanGuideView: View {
                 .font(.subheadline.weight(.bold))
                 .foregroundStyle(.white)
                 .frame(width: 26, height: 26)
-                .background(Theme.accentGradient, in: Circle())
+                .background(Theme.accentFill, in: Circle())
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.subheadline.weight(.semibold))
                 Text(detail).font(.footnote).foregroundStyle(.secondary)
@@ -321,7 +320,7 @@ struct ScanGuideView: View {
             .padding(12)
             .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(on ? AnyShapeStyle(Theme.accentGradient) : AnyShapeStyle(Color.clear), lineWidth: 2))
+                .strokeBorder(on ? AnyShapeStyle(Theme.accentFill) : AnyShapeStyle(Color.clear), lineWidth: 2))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])

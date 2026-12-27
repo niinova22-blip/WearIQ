@@ -31,12 +31,11 @@ struct OnboardingView: View {
                     VStack(spacing: Theme.Spacing.l) {
                         ZStack {
                             Circle()
-                                .fill(Theme.accentGradient.opacity(0.15))
+                                .fill(Theme.accentFill.opacity(0.15))
                                 .frame(width: 180, height: 180)
                             Circle()
-                                .fill(Theme.accentGradient)
+                                .fill(Theme.accentFill)
                                 .frame(width: 120, height: 120)
-                                .shadow(color: .pink.opacity(0.35), radius: 20, y: 10)
                             Image(systemName: pages[i].symbol)
                                 .font(.system(size: 52, weight: .semibold))
                                 .foregroundStyle(.white)

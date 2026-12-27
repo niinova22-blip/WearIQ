@@ -39,7 +39,7 @@ struct FlatLayMeasureView: View {
                     Section { HStack { ProgressView(); Text("Measuring…") } }
                 }
                 if let failure {
-                    Section { Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
+                    Section { Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.warning) }
                 }
                 if let result {
                     Section {
