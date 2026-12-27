@@ -127,6 +127,49 @@ import WearIQCore
         #expect(chart.sizes.first?.values[.chest]?.cm == 96)
     }
 
+    @Test func largeInchValuesBehindAUnitSwitchAreConverted() {
+        let chart = SizeChartParser().parse("cm / inch\nSize S M L\nChest 40 44 50")
+        #expect(chart.sizes.map { $0.values[.chest]?.cm.rounded() } == [102, 112, 127])
+    }
+
+    @Test func flatHalvesBehindAUnitSwitchStayCentimetres() {
+        let chart = SizeChartParser().parse("cm / inch\nSize S M L\n1/2 Chest 44 46 47")
+        #expect(chart.sizes.map { $0.values[.chest]?.cm } == [88, 92, 94])
+    }
+
+    @Test func numbersThatFitEitherUnitAreHeldBack() {
+        for row in ["Waist 44 46 48", "Chest 52 54 56"] {
+            let chart = SizeChartParser().parse("cm / inch\nSize S M L\n\(row)")
+            #expect(chart.sizes.isEmpty, "\(row): \(chart.sizes)")
+        }
+        let sections = HTMLSizeTables.sections(fromGrid: [["cm / inch", "Waist", "Length"], ["S", "44", "60"], ["M", "46", "62"]])
+        #expect(sections.allSatisfy { $0.chart.sizes.allSatisfy { $0.values.isEmpty } })
+    }
+
+    @Test func euRowInsideATableDoesNotStartAnother() {
+        for text in ["Size S M L\nEU 36 38 40\nChest 96 100 104\nWaist 80 84 88",
+                     "Size S M L\nChest 96 100 104\nEU 36 38 40\nWaist 80 84 88"] {
+            let sections = SizeChartParser().parseSections(text)
+            #expect(sections.count == 1)
+            #expect(sections.first?.chart.sizes.map(\.label) == ["S", "M", "L"])
+            #expect(sections.first?.chart.sizes.first?.values[.waist]?.cm == 80)
+        }
+    }
+
+    @Test func euHeadedTableOfAnotherGarmentIsItsOwn() {
+        let sections = SizeChartParser().parseSections("Size S M L\nChest 96 100 104\nTrousers\nEU 38 40 42\nWaist 80 84 88")
+        #expect(sections.count == 2)
+        #expect(sections.last?.chart.sizes.map(\.label) == ["38", "40", "42"])
+    }
+
+    @Test func bodyAndBrandWordsInATitleRejectNothing() throws {
+        let grid = [["Beden", "Bel", "Kalça"], ["S", "76", "96"], ["M", "80", "100"]]
+        for title in ["Body Measurements", "U.S. Polo Assn. Size Guide"] {
+            let table = try section(title, grid)
+            #expect(SizeTableReader.best([table], fit: nil, category: .pants, audience: nil) == table, "\(title)")
+        }
+    }
+
     @Test func eachColumnHasItsOwnUnit() throws {
         let chart = try #require(HTMLSizeTables.sections(fromGrid: [
             ["Beden", "Göğüs (cm)", "Bel (inch)"], ["S", "92", "30"], ["M", "98", "32"],

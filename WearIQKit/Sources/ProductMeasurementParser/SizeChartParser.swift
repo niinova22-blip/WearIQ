@@ -222,19 +222,32 @@ public struct SizeChartParser: Sendable {
     static func tableBlocks(_ text: String) -> [(title: String?, lines: [String])] {
         var blocks: [(title: String?, lines: [String])] = []
         var previous: String?
-        var headed = false
+        // The current header: how many sizes, their system ("eu") if it names one, and
+        // whether measurements have followed it.
+        var current: (labels: [String], system: String?, hasData: Bool)?
         for line in text.split(whereSeparator: \.isNewline).map({ String($0) }) {
             let tokens = tokens(line)
             guard !tokens.isEmpty else { continue }
-            // A later header is mostly labels; "the model wears S, also M" is not one.
-            let header = sizeHeader(tokens).map { !headed || (dimension(for: fold(line)) == nil && $0.count * 2 >= tokens.count) } ?? false
-            if header || blocks.isEmpty {
-                let title = header ? previous.flatMap { GarmentClassifier.category(from: $0) == nil ? nil : $0 } : nil
-                if header, !headed { blocks.removeAll() }
-                blocks.append((title, [line]))
-                headed = headed || header
+            let named = previous.flatMap { dimension(for: fold($0)) == nil && GarmentClassifier.category(namedIn: $0) != nil ? $0 : nil }
+            var header = sizeHeader(tokens)
+            let system = tokens.prefix(2).map(fold).first { ["eu", "us", "uk", "fr", "it", "de", "jp"].contains($0) }
+            if let current, let labels = header {
+                // A later header is mostly labels; "the model wears S, also M" is not one.
+                if dimension(for: fold(line)) != nil || labels.count * 2 < tokens.count { header = nil }
+                // "EU 36 38 40" inside a table is the same sizes in another system, unless
+                // it follows measurements and is plainly another table's.
+                else if system != nil, !(current.hasData && (named != nil || labels.count != current.labels.count
+                                                              || (system == current.system && labels != current.labels))) {
+                    header = nil
+                }
+            }
+            if let header {
+                if current == nil { blocks.removeAll() }
+                blocks.append((named, [line]))
+                current = (header, system, false)
             } else {
-                blocks[blocks.count - 1].lines.append(line)
+                if blocks.isEmpty { blocks.append((nil, [line])) } else { blocks[blocks.count - 1].lines.append(line) }
+                if dimension(for: fold(line)) != nil { current?.hasData = true }
             }
             previous = line
         }
@@ -294,10 +307,14 @@ public struct SizeChartParser: Sendable {
         }
 
         let tableUnit = Self.unit(ofTable: text, unmarked: rows.filter { $0.unit == nil }
-            .flatMap { row in row.values.map { (row.dimension, $0.mid) } })
+            .flatMap { row in row.values.map { (row.dimension, $0.mid, row.doubled) } })
         var unit: ParsedSizeChart.Unit = .cm
         for row in rows {
-            let (dim, rowUnit) = (row.dimension, row.unit ?? tableUnit)
+            let dim = row.dimension
+            guard let rowUnit = row.unit ?? tableUnit else {
+                conflicting.insert(dim)
+                continue
+            }
             if rowUnit == .inch { unit = .inch }
             let factor = (rowUnit == .inch ? 2.54 : 1) * (row.doubled ? 2 : 1)
 
@@ -338,15 +355,29 @@ public struct SizeChartParser: Sendable {
     }
 
     /// The unit of values that neither their cell nor their column names. A table naming
-    /// both (a "cm / inch" switch) is inches only if no body or garment has such numbers
-    /// in centimetres.
-    static func unit(ofTable text: String, unmarked: [(GarmentDimension, Double)]) -> ParsedSizeChart.Unit {
+    /// both (a "cm / inch" switch) is read from its girths: centimetres when one is too
+    /// large to be inches, inches when they are too small to be anything else, and nil
+    /// (don't read them) when a flat width or a child's size could be either.
+    static func unit(ofTable text: String,
+                     unmarked: [(dimension: GarmentDimension, value: Double, halved: Bool)]) -> ParsedSizeChart.Unit? {
         let named = units(in: text)
         guard named.inch else { return .cm }
         guard named.cm else { return .inch }
-        let wide = unmarked.filter { $0.0 == .chest || $0.0 == .hip }.map(\.1)
-        if let widest = wide.max() { return widest < 48 ? .inch : .cm }
-        return unmarked.filter { $0.0 == .waist }.map(\.1).max().map { $0 < 50 } == true ? .inch : .cm
+        // The largest girth sold in inches, and the least that may be centimetres
+        // (a flat width, a child's body).
+        let limits: [GarmentDimension: (inchMax: Double, cmMin: Double)] = [.chest: (68, 44), .waist: (58, 36), .hip: (72, 44)]
+        var inches = false, either = false
+        for (dimension, limit) in limits {
+            let rows = unmarked.filter { $0.dimension == dimension }
+            let full = rows.map { $0.halved ? $0.value * 2 : $0.value }
+            guard let least = full.min(), let most = full.max() else { continue }
+            if most > limit.inchMax { return .cm }
+            // A half width marked as one has been doubled: no longer mistaken for flat.
+            if !rows.contains(where: \.halved), least >= limit.cmMin { either = true } else { inches = true }
+        }
+        if inches { return .inch }
+        // Only lengths: left as printed.
+        return either ? nil : .cm
     }
 
     /// Two readings of one measurement of one size that are not the same number: more

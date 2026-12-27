@@ -98,7 +98,7 @@ public enum SizeTableReader {
     public static func suitable(_ sections: [SizeChartSection], category: GarmentCategory?) -> [SizeChartSection] {
         guard let category else { return sections }
         return sections.filter { section in
-            if let title = section.title, let named = GarmentClassifier.category(from: title),
+            if let title = section.title, let named = GarmentClassifier.category(namedIn: title),
                named.isBottom != category.isBottom { return false }
             let dims = Set(section.chart.sizes.flatMap { $0.values.keys })
             let legs: Set<GarmentDimension> = [.inseam, .outseam, .thigh, .legOpening, .frontRise]
@@ -135,7 +135,7 @@ public enum SizeTableReader {
             if let title = s.title {
                 let said = GarmentClassifier.audience(from: title)
                 if let said, let audience { points += said == audience ? 2 : -4 }
-                if let kind = GarmentClassifier.category(from: title) {
+                if let kind = GarmentClassifier.category(namedIn: title) {
                     points += kind == category ? 2 : (kind.isBottom == category.isBottom ? 1 : -3)
                 }
             }
@@ -276,7 +276,7 @@ public enum SizeTableReader {
         var warnings: [ParsedSizeChart.Warning] = []
         var sizes: [SizeEntry] = []
         var conflicting = Set<GarmentDimension>()
-        typealias Cell = (dimension: GarmentDimension, mid: Double, halfRange: Double, unit: ParsedSizeChart.Unit?)
+        typealias Cell = (dimension: GarmentDimension, mid: Double, halfRange: Double, unit: ParsedSizeChart.Unit?, halved: Bool)
         let read: [(label: String, cells: [Cell])] = rows.map { row in
             (row.label, row.cells.compactMap { cell -> Cell? in
                 guard let v = SizeChartParser.value(cell.text) else { return nil }
@@ -284,18 +284,22 @@ public enum SizeTableReader {
                 guard let col = header.min(by: { abs($0.centerX - center) < abs($1.centerX - center) }),
                       let dim = col.dimension else { return nil }
                 // The cell's own mark, else its column's heading ("Bel (inç)").
-                let unit = SizeChartParser.unit(of: cell.text)
-                    ?? SizeChartParser.unit(of: col.boxes.map(\.text).joined(separator: " "))
-                return (dim, v.mid, v.halfRange, unit)
+                let heading = col.boxes.map(\.text).joined(separator: " ")
+                let unit = SizeChartParser.unit(of: cell.text) ?? SizeChartParser.unit(of: heading)
+                let halved = SizeChartParser.containsAny(SizeChartParser.fold(heading), ["1/2", "½", "yarim", "half"])
+                return (dim, v.mid, v.halfRange, unit, halved)
             })
         }
         let tableUnit = SizeChartParser.unit(ofTable: fullText, unmarked: read.flatMap(\.cells)
-            .filter { $0.unit == nil }.map { ($0.dimension, $0.mid) })
+            .filter { $0.unit == nil }.map { ($0.dimension, $0.mid, $0.halved) })
         var inch = false
         for row in read {
             var values: [GarmentDimension: MeasuredValue] = [:]
             for cell in row.cells {
-                let unit = cell.unit ?? tableUnit
+                guard let unit = cell.unit ?? tableUnit else {
+                    conflicting.insert(cell.dimension)
+                    continue
+                }
                 if unit == .inch { inch = true }
                 let factor = unit == .inch ? 2.54 : 1
                 let value = MeasuredValue(cm: cell.mid * factor, uncertaintyCm: max(cell.halfRange, 0.5) * factor,
@@ -307,7 +311,8 @@ public enum SizeTableReader {
                 }
                 values[cell.dimension] = value
             }
-            if !values.isEmpty { sizes.append(SizeEntry(label: row.label, values: values)) }
+            // Kept even when empty here: `suspending` must record what was held back.
+            if !row.cells.isEmpty { sizes.append(SizeEntry(label: row.label, values: values)) }
         }
         guard !sizes.isEmpty else { return nil }
         let named = SizeChartParser.units(in: fullText)

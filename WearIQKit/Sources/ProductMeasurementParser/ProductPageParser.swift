@@ -553,6 +553,13 @@ public struct ProductPageParser: Sendable {
 
 /// Keyword heuristics for Turkish and English product names.
 public enum GarmentClassifier {
+    /// The garment a size table's title or heading names. "Body" there means body
+    /// measurements, and a brand's "Polo" or "Jeans" names no garment.
+    static func category(namedIn title: String) -> GarmentCategory? {
+        let noise = #"u\.?\s?s\.?\s?polo(\s+assn\.?)?|polo\s+(assn\.?|club|ralph\s+lauren)|ralph\s+lauren\s+polo|(tommy|pepe|armani|versace|calvin\s+klein|mavi)\s+jeans|\bbody\b"#
+        return category(from: SizeChartParser.fold(title).replacingOccurrences(of: noise, with: " ", options: .regularExpression))
+    }
+
     public static func category(from text: String) -> GarmentCategory? {
         // Padded with spaces, so a key can ask for a word's start: "şort" is inside
         // "tişört", and "short" in "short sleeve".
