@@ -372,12 +372,15 @@ public struct SizeChartParser: Sendable {
 
     static func isGirth(_ d: GarmentDimension) -> Bool { d.isGirth }
 
+    /// A number as a cell prints it: "96", "96 cm", "38\"", "38 inç", "96,5".
     static func number(_ s: String) -> Double? {
-        Double(s.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: CharacterSet(charactersIn: "\"cm")))
+        Double(s.replacingOccurrences(of: ",", with: ".")
+            .replacingOccurrences(of: #"(?i)\s*(cm|inches|inch|inç|inc|in|"|″|”)\.?\s*$"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     static func value(_ token: String) -> (mid: Double, halfRange: Double)? {
-        let parts = token.split(separator: "-").map(String.init)
+        let parts = token.split(whereSeparator: { "-–—".contains($0) }).map(String.init)
         if parts.count == 2, let a = number(parts[0]), let b = number(parts[1]), b >= a {
             return ((a + b) / 2, (b - a) / 2)
         }
