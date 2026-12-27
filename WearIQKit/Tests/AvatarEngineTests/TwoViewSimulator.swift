@@ -27,13 +27,16 @@ extension ScanSimulator {
             top -= c.hair * (floor - top) / statureM
             let personPx = Double(floor - top)
             let centre = c.maskWidth / 2 + swayX * c.focal / c.distance
+            // One mask in twenty widened, as the turn's frames are; a photo has no other
+            // frames to outvote it.
+            let outlier = rng.uniform() < 0.05 ? 1.05 + 0.1 * rng.uniform() : 1.0
             var widths: [BodyLevel: [Double?]] = [:]
             for level in Self.levels {
                 widths[level] = Self.offsets.map { offset -> Double? in
                     let row = Double(top) + (1 - (c.ratios[level]! + offset)) * personPx
                     guard var px = run(at: Float(row), centre: centre, proj) else { return nil }
                     px = (px + 2 * c.dilation + c.lopsided + c.edgeNoise * rng.gaussian()).rounded()
-                    return px > 0 ? px * heightCm / personPx : nil
+                    return px > 0 ? px * outlier * heightCm / personPx : nil
                 }
             }
             return ViewRows(widths: widths, top: Double(top / c.maskHeight), floor: Double(floor / c.maskHeight))
