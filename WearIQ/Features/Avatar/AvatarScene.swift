@@ -49,6 +49,8 @@ struct AvatarSceneView: UIViewRepresentable {
     var hidden: Set<Int> = []
     /// Without fit colours: each garment's own colour (from its product photo), by layer.
     var layerColors: [Int: UIColor] = [:]
+    /// Without fit colours: a printed garment's pattern, by layer.
+    var layerPrints: [Int: UIImage] = [:]
     /// The body's colour.
     var tone = AvatarTone.mannequin
     /// Lets the screen take a picture of the scene for sharing.
@@ -68,7 +70,8 @@ struct AvatarSceneView: UIViewRepresentable {
         view.addGestureRecognizer(UIPinchGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pinch(_:))))
         snapshotter?.view = view
         context.coordinator.update(avatar, revision: revision, fitColors: fitColors, frame: frame, labels: labels,
-                                   hidden: hidden, layerColors: layerColors, tone: tone, model: labelModel, in: view)
+                                   hidden: hidden, layerColors: layerColors, layerPrints: layerPrints, tone: tone,
+                                   model: labelModel, in: view)
         context.coordinator.turn(to: facing, turn: facingTurn)
         context.coordinator.frameBody(height: avatar.body.maxY, viewHeight: viewHeight, top: coveredTop, bottom: coveredBottom)
         return view
@@ -77,7 +80,8 @@ struct AvatarSceneView: UIViewRepresentable {
     func updateUIView(_ view: SCNView, context: Context) {
         snapshotter?.view = view
         context.coordinator.update(avatar, revision: revision, fitColors: fitColors, frame: frame, labels: labels,
-                                   hidden: hidden, layerColors: layerColors, tone: tone, model: labelModel, in: view)
+                                   hidden: hidden, layerColors: layerColors, layerPrints: layerPrints, tone: tone,
+                                   model: labelModel, in: view)
         context.coordinator.turn(to: facing, turn: facingTurn)
         context.coordinator.frameBody(height: avatar.body.maxY, viewHeight: viewHeight, top: coveredTop, bottom: coveredBottom)
     }
@@ -191,7 +195,7 @@ struct AvatarSceneView: UIViewRepresentable {
 
         @MainActor
         func update(_ avatar: Avatar, revision: Int, fitColors: Bool, frame: Int?, labels: [SceneLabel],
-                    hidden: Set<Int> = [], layerColors: [Int: UIColor] = [:],
+                    hidden: Set<Int> = [], layerColors: [Int: UIColor] = [:], layerPrints: [Int: UIImage] = [:],
                     tone: AvatarTone = .mannequin, model: LandmarkLabels, in view: SCNView) {
             self.model = model
             let colorKey = layerColors.keys.sorted().map { k -> String in
@@ -199,7 +203,7 @@ struct AvatarSceneView: UIViewRepresentable {
                 layerColors[k]!.getRed(&r, green: &g, blue: &b, alpha: &a)
                 return String(format: "%d:%.2f,%.2f,%.2f", k, r, g, b)
             }.joined(separator: ";")
-            let key = "\(revision)\(tone.rawValue)-\(fitColors)-\(frame ?? -1)-\(hidden.sorted())-\(colorKey)"
+            let key = "\(revision)\(tone.rawValue)-\(fitColors)-\(frame ?? -1)-\(hidden.sorted())-\(colorKey)-\(layerPrints.keys.sorted().map { "\($0):\(ObjectIdentifier(layerPrints[$0]!).hashValue)" })"
             if key != shownKey {
                 let bodyChanged = shownKey?.split(separator: "-").first != key.split(separator: "-").first
                 shownKey = key
@@ -215,7 +219,8 @@ struct AvatarSceneView: UIViewRepresentable {
                     let mesh = frame.map { avatar.layerMesh(layer, frame: $0) } ?? layer.mesh
                     let garment = Self.geometry(mesh, color: fitColors ? .white : layerColors[index] ?? UIColor(red: 0.24, green: 0.3, blue: 0.44, alpha: 1),
                                                 roughness: 0.86, doubleSided: true,
-                                                colors: fitColors ? Self.colors(mesh) : nil, sway: mesh.sway)
+                                                colors: fitColors ? Self.colors(mesh) : nil, sway: mesh.sway,
+                                                pattern: fitColors ? nil : layerPrints[index])
                     layersNode.addChildNode(SCNNode(geometry: garment))
                     materials += garment.materials
                     // Seams and fit lines belong to the settled garment.
@@ -492,7 +497,7 @@ struct AvatarSceneView: UIViewRepresentable {
         }
 
         static func geometry(_ mesh: Mesh, color: UIColor, roughness: CGFloat, doubleSided: Bool = false,
-                             colors: [SIMD4<Float>]? = nil, sway: [Float] = []) -> SCNGeometry {
+                             colors: [SIMD4<Float>]? = nil, sway: [Float] = [], pattern: UIImage? = nil) -> SCNGeometry {
             var sources = [
                 SCNGeometrySource(vertices: mesh.positions.map { SCNVector3($0.x, $0.y, $0.z) }),
                 SCNGeometrySource(normals: mesh.normals.map { SCNVector3($0.x, $0.y, $0.z) }),
@@ -505,6 +510,16 @@ struct AvatarSceneView: UIViewRepresentable {
             }
             let swaying = swaySource(sway, count: mesh.positions.count)
             if let swaying { sources.append(swaying) }
+            if pattern != nil {
+                // The pattern reads the second texture channel; the first is the sway's.
+                if swaying == nil {
+                    sources.append(SCNGeometrySource(textureCoordinates: mesh.positions.map { _ in CGPoint.zero }))
+                }
+                sources.append(SCNGeometrySource(textureCoordinates: mesh.positions.map {
+                    let uv = PrintMapping.uv($0)
+                    return CGPoint(x: CGFloat(uv.x), y: CGFloat(uv.y))
+                }))
+            }
             let element = SCNGeometryElement(indices: mesh.indices, primitiveType: .triangles)
             let geometry = SCNGeometry(sources: sources, elements: [element])
             let material = SCNMaterial()
@@ -513,6 +528,12 @@ struct AvatarSceneView: UIViewRepresentable {
             material.roughness.contents = roughness
             material.metalness.contents = 0.0
             material.isDoubleSided = doubleSided
+            if let pattern {
+                material.diffuse.contents = pattern
+                material.diffuse.mappingChannel = 1
+                material.diffuse.wrapS = .mirror
+                material.diffuse.wrapT = .mirror
+            }
             if swaying != nil { swayMaterial(material) }
             geometry.materials = [material]
             return geometry

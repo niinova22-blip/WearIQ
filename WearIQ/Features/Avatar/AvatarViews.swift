@@ -66,6 +66,7 @@ struct AvatarFitView: View {
     /// Fit colours (blue fits, yellow loose…) or the garment's own colour.
     @State private var showsFitColors = true
     @State private var productColor: UIColor?
+    @State private var productPrint: UIImage?
     @State private var shareImage: ShareableImage?
     private let snapshotter = AvatarSnapshotter()
     @Query(sort: \StoredBodyProfile.createdAt, order: .reverse) private var profiles: [StoredBodyProfile]
@@ -130,6 +131,7 @@ struct AvatarFitView: View {
                                                 facing: facing, facingTurn: facingTurn,
                                                 viewHeight: sceneHeight, coveredTop: legendBottom, coveredBottom: controlsHeight,
                                                 hidden: hiddenLayers, layerColors: productColor.map { [0: $0] } ?? [:],
+                                                layerPrints: productPrint.map { [0: $0] } ?? [:],
                                                 snapshotter: snapshotter)
                                 LandmarkOverlay(model: labelModel)
                             }
@@ -189,6 +191,7 @@ struct AvatarFitView: View {
                       let image = UIImage(data: data) else { return }
                 let bottom = spec.category.isBottom
                 productColor = await Task.detached(priority: .utility) { GarmentColorReader.color(of: image, bottom: bottom) }.value
+                productPrint = await Task.detached(priority: .utility) { GarmentColorReader.pattern(of: image, bottom: bottom) }.value
             }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }

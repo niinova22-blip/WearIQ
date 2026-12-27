@@ -71,11 +71,16 @@ enum AvatarShareCard {
 /// no one is in it (a flat product shot).
 enum GarmentColorReader {
     static func color(of image: UIImage, bottom: Bool) -> UIColor? {
-        guard let cg = image.normalizedCGImage, let data = cg.dataProvider?.data,
-              let bytes = CFDataGetBytePtr(data), cg.bitsPerPixel == 32 else { return nil }
-        let width = cg.width, height = cg.height, row = cg.bytesPerRow
+        guard let cg = image.normalizedCGImage else { return nil }
         let region = sampleRegion(cg, bottom: bottom)
             ?? CGRect(x: 0.35, y: bottom ? 0.55 : 0.3, width: 0.3, height: 0.25)
+        guard let result = dominant(cg, in: region) else { return nil }
+        return UIColor(red: result.color.r, green: result.color.g, blue: result.color.b, alpha: 1)
+    }
+
+    private static func dominant(_ cg: CGImage, in region: CGRect) -> GarmentColor.Result? {
+        guard let data = cg.dataProvider?.data, let bytes = CFDataGetBytePtr(data), cg.bitsPerPixel == 32 else { return nil }
+        let width = cg.width, height = cg.height, row = cg.bytesPerRow
         var pixels: [GarmentColor.RGB] = []
         let x0 = Int(region.minX * CGFloat(width)), x1 = Int(region.maxX * CGFloat(width))
         let y0 = Int(region.minY * CGFloat(height)), y1 = Int(region.maxY * CGFloat(height))
@@ -91,8 +96,28 @@ enum GarmentColorReader {
                 pixels.append(GarmentColor.RGB(Double(r) / 255, Double(g) / 255, Double(b) / 255))
             }
         }
-        guard let result = GarmentColor.dominant(pixels) else { return nil }
-        return UIColor(red: result.color.r, green: result.color.g, blue: result.color.b, alpha: 1)
+        return GarmentColor.dominant(pixels)
+    }
+
+    /// A square of the fabric from the middle of the torso, for a top or dress whose
+    /// fabric is printed (stripes, checks, flowers); nil for a plain one. Trousers are
+    /// left in their main colour: a pattern round the body's axis would bend on the legs.
+    static func pattern(of image: UIImage, bottom: Bool) -> UIImage? {
+        guard !bottom, let cg = image.normalizedCGImage, let region = sampleRegion(cg, bottom: false),
+              let result = dominant(cg, in: region), result.patterned else { return nil }
+        let width = CGFloat(cg.width), height = CGFloat(cg.height)
+        // Well inside the torso, clear of arms and background.
+        let side = min(region.width * width, region.height * height) * 0.7
+        let square = CGRect(x: region.midX * width - side / 2, y: region.midY * height - side / 2,
+                            width: side, height: side)
+        guard side >= 48, let patch = cg.cropping(to: square) else { return nil }
+        let size = CGSize(width: 256, height: 256)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            UIImage(cgImage: patch).draw(in: CGRect(origin: .zero, size: size))
+        }
     }
 
     /// Between the shoulders and hips (a top) or the hips and knees (a bottom), in

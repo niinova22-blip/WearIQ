@@ -21,6 +21,8 @@ struct AvatarCanvas: View {
     var coveredBottom: CGFloat = 0
     var hidden: Set<Int> = []
     var layerColors: [Int: UIColor] = [:]
+    /// Without fit colours: a printed garment's pattern, by layer.
+    var layerPrints: [Int: UIImage] = [:]
     var snapshotter: AvatarSnapshotter?
     @AppStorage(AvatarTone.storageKey) private var tone = AvatarTone.mannequin
 
@@ -29,12 +31,12 @@ struct AvatarCanvas: View {
             AvatarRealityView(avatar: avatar, revision: revision, fitColors: fitColors, frame: frame, labels: labels,
                               labelModel: labelModel, facing: facing, facingTurn: facingTurn, viewHeight: viewHeight,
                               coveredTop: coveredTop, coveredBottom: coveredBottom, hidden: hidden,
-                              layerColors: layerColors, tone: tone, snapshotter: snapshotter)
+                              layerColors: layerColors, layerPrints: layerPrints, tone: tone, snapshotter: snapshotter)
         } else {
             AvatarSceneView(avatar: avatar, revision: revision, fitColors: fitColors, frame: frame, labels: labels,
                             labelModel: labelModel, facing: facing, facingTurn: facingTurn, viewHeight: viewHeight,
                             coveredTop: coveredTop, coveredBottom: coveredBottom, hidden: hidden,
-                            layerColors: layerColors, tone: tone, snapshotter: snapshotter)
+                            layerColors: layerColors, layerPrints: layerPrints, tone: tone, snapshotter: snapshotter)
         }
     }
 }
@@ -64,6 +66,7 @@ struct AvatarRealityView: UIViewRepresentable {
     var coveredBottom: CGFloat = 0
     var hidden: Set<Int> = []
     var layerColors: [Int: UIColor] = [:]
+    var layerPrints: [Int: UIImage] = [:]
     var tone = AvatarTone.mannequin
     var snapshotter: AvatarSnapshotter?
 
@@ -89,7 +92,7 @@ struct AvatarRealityView: UIViewRepresentable {
     private func update(_ view: ARView, _ coordinator: Coordinator) {
         snapshotter?.arView = view
         coordinator.update(avatar, revision: revision, fitColors: fitColors, frame: frame, labels: labels,
-                           hidden: hidden, layerColors: layerColors, tone: tone, model: labelModel)
+                           hidden: hidden, layerColors: layerColors, layerPrints: layerPrints, tone: tone, model: labelModel)
         coordinator.turn(to: facing, turn: facingTurn)
         coordinator.frameBody(height: avatar.body.maxY, viewHeight: viewHeight, top: coveredTop, bottom: coveredBottom)
     }
@@ -191,7 +194,8 @@ struct AvatarRealityView: UIViewRepresentable {
         // MARK: Content
 
         func update(_ avatar: Avatar, revision: Int, fitColors: Bool, frame: Int?, labels: [SceneLabel],
-                    hidden: Set<Int>, layerColors: [Int: UIColor], tone: AvatarTone, model: LandmarkLabels) {
+                    hidden: Set<Int>, layerColors: [Int: UIColor], layerPrints: [Int: UIImage], tone: AvatarTone,
+                    model: LandmarkLabels) {
             self.model = model
             self.labels = labels
             let colorKey = layerColors.keys.sorted().map { k -> String in
@@ -199,7 +203,7 @@ struct AvatarRealityView: UIViewRepresentable {
                 layerColors[k]!.getRed(&r, green: &g, blue: &b, alpha: &a)
                 return String(format: "%d:%.2f,%.2f,%.2f", k, r, g, b)
             }.joined(separator: ";")
-            let key = "\(revision)\(tone.rawValue)-\(fitColors)-\(frame ?? -1)-\(hidden.sorted())-\(colorKey)"
+            let key = "\(revision)\(tone.rawValue)-\(fitColors)-\(frame ?? -1)-\(hidden.sorted())-\(colorKey)-\(layerPrints.keys.sorted().map { "\($0):\(ObjectIdentifier(layerPrints[$0]!).hashValue)" })"
             guard key != shownKey else { return }
             let bodyChanged = shownKey?.split(separator: "-").first != key.split(separator: "-").first
             shownKey = key
@@ -222,7 +226,9 @@ struct AvatarRealityView: UIViewRepresentable {
                 let colors = fitColors ? AvatarSceneView.Coordinator.colors(mesh) : nil
                 if let resource = Self.resource(mesh.positions, normals: mesh.normals, indices: mesh.indices,
                                                 colors: colors, uniform: plain, sway: mesh.sway) {
-                    add(resource, surface: "avatarFabric", fallback: Self.fabricFallback(plain))
+                    let pattern = fitColors ? nil : layerPrints[index].flatMap(Self.texture)
+                    add(resource, surface: pattern == nil ? "avatarFabric" : "avatarPrint", texture: pattern,
+                        fallback: Self.fabricFallback(plain))
                 }
                 // Seams and fit lines belong to the settled garment.
                 guard frame == nil else { continue }
@@ -251,9 +257,15 @@ struct AvatarRealityView: UIViewRepresentable {
             }
         }
 
-        private func add(_ mesh: MeshResource, surface: String, fallback: any RealityKit.Material) {
+        private static func texture(_ image: UIImage) -> TextureResource? {
+            image.cgImage.flatMap { try? TextureResource(image: $0, options: .init(semantic: .color)) }
+        }
+
+        private func add(_ mesh: MeshResource, surface: String, texture: TextureResource? = nil,
+                         fallback: any RealityKit.Material) {
             let entity = ModelEntity()
-            if let material = Self.custom(surface) {
+            if var material = Self.custom(surface) {
+                if let texture { material.custom.texture = .init(texture) }
                 entity.model = ModelComponent(mesh: mesh, materials: [material])
                 swaying.append(entity)
             } else {
