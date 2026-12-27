@@ -32,7 +32,7 @@ public struct SizeChartSection: Equatable, Sendable {
 /// columns we don't use (collar, hem) don't shift values into the wrong column.
 public enum SizeTableReader {
     public static func sections(from boxes: [TextBox]) -> [SizeChartSection] {
-        let fullText = SizeChartParser.fold(boxes.map(\.text).joined(separator: " "))
+        let fullText = boxes.map(\.text).joined(separator: " ")
         var sections: [SizeChartSection] = []
         var header: [Column]?
         var title: String?
@@ -276,40 +276,44 @@ public enum SizeTableReader {
         var warnings: [ParsedSizeChart.Warning] = []
         var sizes: [SizeEntry] = []
         var conflicting = Set<GarmentDimension>()
-        for row in rows {
-            var values: [GarmentDimension: (mid: Double, halfRange: Double)] = [:]
-            for cell in row.cells {
-                guard let v = SizeChartParser.value(cell.text) else { continue }
+        typealias Cell = (dimension: GarmentDimension, mid: Double, halfRange: Double, unit: ParsedSizeChart.Unit?)
+        let read: [(label: String, cells: [Cell])] = rows.map { row in
+            (row.label, row.cells.compactMap { cell -> Cell? in
+                guard let v = SizeChartParser.value(cell.text) else { return nil }
                 let center = cell.minX + cell.width / 2
                 guard let col = header.min(by: { abs($0.centerX - center) < abs($1.centerX - center) }),
-                      let dim = col.dimension else { continue }
+                      let dim = col.dimension else { return nil }
+                // The cell's own mark, else its column's heading ("Bel (inç)").
+                let unit = SizeChartParser.unit(of: cell.text)
+                    ?? SizeChartParser.unit(of: col.boxes.map(\.text).joined(separator: " "))
+                return (dim, v.mid, v.halfRange, unit)
+            })
+        }
+        let tableUnit = SizeChartParser.unit(ofTable: fullText, unmarked: read.flatMap(\.cells)
+            .filter { $0.unit == nil }.map { ($0.dimension, $0.mid) })
+        var inch = false
+        for row in read {
+            var values: [GarmentDimension: MeasuredValue] = [:]
+            for cell in row.cells {
+                let unit = cell.unit ?? tableUnit
+                if unit == .inch { inch = true }
+                let factor = unit == .inch ? 2.54 : 1
+                let value = MeasuredValue(cm: cell.mid * factor, uncertaintyCm: max(cell.halfRange, 0.5) * factor,
+                                          source: .manual)
                 // Two columns of one name ("Bel" twice, one for the body, one for the
                 // garment) with different numbers: neither is taken.
-                if let earlier = values[dim], abs(earlier.mid - v.mid) > max(1.5, earlier.halfRange, v.halfRange) {
-                    conflicting.insert(dim)
+                if let earlier = values[cell.dimension], SizeChartParser.differs(earlier, value) {
+                    conflicting.insert(cell.dimension)
                 }
-                values[dim] = v
+                values[cell.dimension] = value
             }
-            if !values.isEmpty {
-                sizes.append(SizeEntry(label: row.label, values: values.mapValues {
-                    MeasuredValue(cm: $0.mid, uncertaintyCm: max($0.halfRange, 0.5), source: .manual)
-                }))
-            }
+            if !values.isEmpty { sizes.append(SizeEntry(label: row.label, values: values)) }
         }
         guard !sizes.isEmpty else { return nil }
+        let named = SizeChartParser.units(in: fullText)
+        if !named.cm && !named.inch { warnings.append(.unitAssumedCentimetres) }
 
-        let inch = SizeChartParser.containsAny(fullText, ["inch", "inches", "(in)"])
-        if inch {
-            sizes = sizes.map { s in
-                SizeEntry(label: s.label, values: s.values.mapValues {
-                    MeasuredValue(cm: $0.cm * 2.54, uncertaintyCm: $0.uncertaintyCm * 2.54, source: .manual)
-                })
-            }
-        } else if !SizeChartParser.containsAny(fullText, ["cm", "santim"]) {
-            warnings.append(.unitAssumedCentimetres)
-        }
-
-        let kind = SizeChartParser.chartKind(fullText)
+        let kind = SizeChartParser.chartKind(SizeChartParser.fold(fullText))
         if kind == nil { warnings.append(.chartKindUnknown) }
         return ParsedSizeChart(sizes: sizes, kind: kind, unit: inch ? .inch : .cm, warnings: warnings)
             .suspending(conflicting).plausibilityChecked()

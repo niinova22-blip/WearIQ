@@ -245,13 +245,11 @@ public struct SizeChartParser: Sendable {
     private func chart(lines: [String], text: String) -> ParsedSizeChart {
         let lower = Self.fold(text)
 
-        var unit: ParsedSizeChart.Unit = .cm
         var warnings: [ParsedSizeChart.Warning] = []
-        if Self.containsAny(lower, ["inch", "inches", " in)", "(in", "\""]) {
-            unit = .inch
-        } else if !Self.containsAny(lower, ["cm", "santim"]) {
-            warnings.append(.unitAssumedCentimetres)
-        }
+        let named = Self.units(in: text)
+        if !named.cm && !named.inch { warnings.append(.unitAssumedCentimetres) }
+        var rows: [(dimension: GarmentDimension, values: [(mid: Double, halfRange: Double)],
+                    unit: ParsedSizeChart.Unit?, doubled: Bool)] = []
 
         let kind = Self.chartKind(lower)
         if kind == nil { warnings.append(.chartKindUnknown) }
@@ -292,9 +290,18 @@ public struct SizeChartParser: Sendable {
                 continue
             }
             if doubleWidth { warnings.append(.halfMeasurementsDoubled(dim)) }
-            let factor = (unit == .inch ? 2.54 : 1) * (doubleWidth ? 2 : 1)
+            rows.append((dim, values, Self.unit(of: line), doubleWidth))
+        }
 
-            for (i, v) in values.enumerated() {
+        let tableUnit = Self.unit(ofTable: text, unmarked: rows.filter { $0.unit == nil }
+            .flatMap { row in row.values.map { (row.dimension, $0.mid) } })
+        var unit: ParsedSizeChart.Unit = .cm
+        for row in rows {
+            let (dim, rowUnit) = (row.dimension, row.unit ?? tableUnit)
+            if rowUnit == .inch { unit = .inch }
+            let factor = (rowUnit == .inch ? 2.54 : 1) * (row.doubled ? 2 : 1)
+
+            for (i, v) in row.values.enumerated() {
                 let value = MeasuredValue(cm: v.mid * factor, uncertaintyCm: max(v.halfRange * factor, 0.5 * factor),
                                           source: .manual)
                 // A second row of the same name with other numbers ("Bel" for the body,
@@ -309,6 +316,37 @@ public struct SizeChartParser: Sendable {
         }
         return ParsedSizeChart(sizes: sizes, kind: kind, unit: unit, warnings: warnings)
             .suspending(conflicting).plausibilityChecked()
+    }
+
+    // MARK: - Units
+
+    /// Which units a cell, heading or table names. A quotation mark is inches only after
+    /// a number or alone in brackets; feet-and-inches (a model's height) don't count.
+    static func units(in text: String) -> (cm: Bool, inch: Bool) {
+        let t = text.replacingOccurrences(of: "İ", with: "i").lowercased()
+            .replacingOccurrences(of: #"\d\s*['’′]\s*\d{1,2}\s*["″”]"#, with: "", options: .regularExpression)
+        let cm = t.range(of: #"(?<![a-z])cm(?![a-z])|santim"#, options: .regularExpression) != nil
+        let inch = t.range(of: #"(?<!\p{L})(inch|inches|inç)(?!\p{L})|\(\s*(in|inc|["″”])\s*\)|(?<!\p{L})in\)|\d\s*["″”]"#,
+                           options: .regularExpression) != nil
+        return (cm, inch)
+    }
+
+    /// The unit named, when exactly one is.
+    static func unit(of text: String) -> ParsedSizeChart.Unit? {
+        let named = units(in: text)
+        return named.cm == named.inch ? nil : named.cm ? .cm : .inch
+    }
+
+    /// The unit of values that neither their cell nor their column names. A table naming
+    /// both (a "cm / inch" switch) is inches only if no body or garment has such numbers
+    /// in centimetres.
+    static func unit(ofTable text: String, unmarked: [(GarmentDimension, Double)]) -> ParsedSizeChart.Unit {
+        let named = units(in: text)
+        guard named.inch else { return .cm }
+        guard named.cm else { return .inch }
+        let wide = unmarked.filter { $0.0 == .chest || $0.0 == .hip }.map(\.1)
+        if let widest = wide.max() { return widest < 48 ? .inch : .cm }
+        return unmarked.filter { $0.0 == .waist }.map(\.1).max().map { $0 < 50 } == true ? .inch : .cm
     }
 
     /// Two readings of one measurement of one size that are not the same number: more

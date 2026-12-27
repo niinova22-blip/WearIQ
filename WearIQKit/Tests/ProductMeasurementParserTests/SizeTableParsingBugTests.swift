@@ -94,4 +94,54 @@ import WearIQCore
         let titled = try section("Pantolon", [["Beden", "Göğüs", "Bel"], ["S", "92", "76"], ["M", "98", "82"]])
         #expect(SizeTableReader.best([titled], fit: nil, category: .tshirt, audience: nil) == nil)
     }
+
+    private func chest(_ grid: [[String]], _ label: String = "M") throws -> Double {
+        let chart = try #require(HTMLSizeTables.sections(fromGrid: grid).first).chart
+        return try #require(chart.sizes.first { $0.label == label }?.values[.chest]).cm.rounded()
+    }
+
+    @Test func quotationMarksAreNotInches() {
+        let chart = SizeChartParser().parse("""
+        "Slim Fit" (cm)
+        Beden S M L
+        Göğüs 96 100 104
+        """)
+        #expect(chart.unit == .cm)
+        #expect(chart.sizes.first?.values[.chest]?.cm == 96)
+    }
+
+    @Test func inchColumnsAreConverted() throws {
+        #expect(try chest([["Beden", "Göğüs (inç)", "Bel (inç)"], ["S", "36", "30"], ["M", "38", "32"]]) == 97)
+        #expect(try chest([["Beden", "Göğüs (\")", "Bel (\")"], ["S", "36", "30"], ["M", "38", "32"]]) == 97)
+        #expect(try chest([["Beden", "Göğüs", "Bel"], ["S", "36\"", "30\""], ["M", "38\"", "32\""]]) == 97)
+    }
+
+    @Test func inchNamedInTheCornerCellIsConverted() throws {
+        #expect(try chest([["Ölçüler inç", "Göğüs", "Bel"], ["S", "36", "30"], ["M", "38", "32"]]) == 97)
+    }
+
+    @Test func unitToggleDoesNotConvertCentimetresAgain() throws {
+        #expect(try chest([["cm / inch", "Göğüs", "Bel"], ["S", "92", "76"], ["M", "98", "82"]]) == 98)
+        #expect(try chest([["cm / inch", "Göğüs", "Bel"], ["S", "36", "30"], ["M", "38", "32"]]) == 97)
+        let chart = SizeChartParser().parse("cm | inch\nBeden S M L\nGöğüs 96 100 104")
+        #expect(chart.sizes.first?.values[.chest]?.cm == 96)
+    }
+
+    @Test func eachColumnHasItsOwnUnit() throws {
+        let chart = try #require(HTMLSizeTables.sections(fromGrid: [
+            ["Beden", "Göğüs (cm)", "Bel (inch)"], ["S", "92", "30"], ["M", "98", "32"],
+        ]).first).chart
+        #expect(chart.sizes.last?.values[.chest]?.cm == 98)
+        #expect(chart.sizes.last?.values[.waist]?.cm.rounded() == 81)
+        let rows = SizeChartParser().parse("Beden S M L\nGöğüs (cm) 96 100 104\nBel (inç) 30 32 34")
+        #expect(rows.sizes.first?.values[.chest]?.cm == 96)
+        #expect(rows.sizes.first?.values[.waist]?.cm.rounded() == 76)
+    }
+
+    @Test func bothUnitsSideBySideAgree() throws {
+        let chart = try #require(HTMLSizeTables.sections(fromGrid: [
+            ["Beden", "Göğüs (cm)", "Göğüs (inch)"], ["S", "92", "36"], ["M", "96.5", "38"],
+        ]).first).chart
+        #expect(chart.sizes.last?.values[.chest]?.cm.rounded() == 97)
+    }
 }
