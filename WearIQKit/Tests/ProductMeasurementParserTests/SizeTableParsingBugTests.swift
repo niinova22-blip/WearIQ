@@ -16,4 +16,82 @@ import WearIQCore
         #expect(chart.sizes.first?.values[.waist]?.cm == 82)
         #expect(chart.sizes.last?.values[.waist]?.cm == 86)
     }
+
+    @Test func oneColumnTrouserTableIsNotReadUnderTheTShirtHeader() throws {
+        let sections = HTMLSizeTables.sections(fromGrid: [
+            ["Beden", "Göğüs", "Boy"],
+            ["S", "100", "68"],
+            ["M", "106", "70"],
+            ["Beden", "Bel"],
+            ["S", "78"],
+            ["M", "82"],
+        ])
+        #expect(sections.count == 2)
+        let top = try #require(sections.first).chart
+        #expect(top.sizes.map(\.label) == ["S", "M"])
+        #expect(top.sizes.last?.values[.chest]?.cm == 106)
+        #expect(top.sizes.last?.values[.waist] == nil)
+        #expect(sections.last?.chart.sizes.last?.values[.waist]?.cm == 82)
+    }
+
+    @Test func oneColumnNumericTrouserTableIsRead() throws {
+        let chart = try #require(HTMLSizeTables.sections(fromGrid: [["Beden", "Bel"], ["30", "78"], ["32", "83"]]).first).chart
+        #expect(chart.sizes.map(\.label) == ["30", "32"])
+        #expect(chart.sizes.last?.values[.waist]?.cm == 83)
+    }
+
+    @Test func rowsOfAnUnreadableTableAreNotAddedToTheOneAbove() throws {
+        let sections = HTMLSizeTables.sections(fromGrid: [
+            ["Beden", "Göğüs", "Bel"],
+            ["S", "96", "80"],
+            ["Beden", "Ayak"],
+            ["M", "25"],
+        ])
+        #expect(sections.first?.chart.sizes.map(\.label) == ["S"])
+    }
+
+    @Test func secondHeaderInPageTextStartsAnotherTable() throws {
+        let text = """
+        Tişört
+        Beden S M L
+        Göğüs 100 106 112
+        Pantolon
+        Beden S M L
+        Bel 76 80 84
+        Kalça 96 100 104
+        """
+        let sections = SizeChartParser().parseSections(text)
+        #expect(sections.count == 2)
+        #expect(sections.first?.chart.sizes.first?.values[.waist] == nil)
+        #expect(sections.last?.title == "Pantolon")
+        #expect(SizeChartParser().parse(text).sizes.first?.values[.waist] == nil)
+    }
+
+    private func section(_ title: String?, _ grid: [[String]]) throws -> SizeChartSection {
+        var s = try #require(HTMLSizeTables.sections(fromGrid: grid).first)
+        s.title = title ?? s.title
+        return s
+    }
+
+    @Test func trouserTableIsNotAcceptedForATShirt() throws {
+        let trousers = try section(nil, [["Beden", "Bel", "Kalça"], ["S", "76", "96"], ["M", "80", "100"]])
+        #expect(SizeTableReader.best([trousers], fit: nil, category: .tshirt, audience: nil) == nil)
+        #expect(SizeTableReader.best([trousers], fit: nil, category: .pants, audience: nil) == trousers)
+
+        var info = ProductInfo()
+        info.name = "Basic Tişört"
+        info.category = .tshirt
+        info.availableSizes = ["S", "M"]
+        info.sizeChartSections = [trousers]
+        let made = try #require(ProductSpec.make(from: info))
+        #expect(made.source == .standard)
+    }
+
+    @Test func tShirtTableIsNotAcceptedForTrousers() throws {
+        let tee = try section(nil, [["Beden", "Göğüs", "Bel", "Boy"], ["S", "100", "96", "68"], ["M", "106", "102", "70"]])
+        #expect(SizeTableReader.best([tee], fit: nil, category: .pants, audience: nil) == nil)
+        #expect(SizeTableReader.best([tee], fit: nil, category: .tshirt, audience: nil) == tee)
+        let titled = try section("Pantolon", [["Beden", "Göğüs", "Bel"], ["S", "92", "76"], ["M", "98", "82"]])
+        #expect(SizeTableReader.best([titled], fit: nil, category: .tshirt, audience: nil) == nil)
+    }
 }

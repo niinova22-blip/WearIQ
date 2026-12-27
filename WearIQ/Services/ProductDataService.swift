@@ -110,7 +110,7 @@ struct ProductDataService: ProductDataServicing {
             return ProductLookup(info: info, chart: SizeChartScan(sections: [section], chosen: section))
         }
         if let chart = await readChart(info) { return ProductLookup(info: info, chart: chart) }
-        if let chart = await readRenderedGuide(renderedPage, fit: info.fitStyle) { return ProductLookup(info: info, chart: chart) }
+        if let chart = await readRenderedGuide(renderedPage, info: info) { return ProductLookup(info: info, chart: chart) }
         return ProductLookup(info: info, chart: await readProse(info, page: renderedPage))
     }
 
@@ -125,16 +125,19 @@ struct ProductDataService: ProductDataServicing {
 
     /// Last resorts for size guides that aren't tables or linked images: the page's
     /// visible text, then OCR of a snapshot of the opened guide.
-    private func readRenderedGuide(_ page: WebPageLoader.Page?, fit: FitStyle?) async -> SizeChartScan? {
+    private func readRenderedGuide(_ page: WebPageLoader.Page?, info: ProductInfo) async -> SizeChartScan? {
         guard let page else { return nil }
         let text = page.text.replacingOccurrences(of: "\t", with: "  ")
-        let chart = SizeChartParser().parse(text)
-        if chart.sizes.count >= 2 {
-            let section = SizeChartSection(title: nil, fitStyle: nil, chart: chart)
-            return SizeChartScan(sections: [section], chosen: section)
+        func pick(_ sections: [SizeChartSection]) -> SizeChartScan? {
+            let tables = SizeTableReader.suitable(sections, category: info.category)
+            guard let chosen = SizeTableReader.best(tables, fit: info.fitStyle, category: info.category,
+                                                    audience: info.audience) ?? tables.first else { return nil }
+            return SizeChartScan(sections: tables, chosen: chosen)
         }
-        if let snapshot = page.snapshot {
-            return try? await chartReader.readSections(from: snapshot, fit: fit)
+        if let scan = pick(SizeChartParser().parseSections(text).filter { $0.chart.sizes.count >= 2 }) { return scan }
+        if let snapshot = page.snapshot,
+           let scan = try? await chartReader.readSections(from: snapshot, fit: info.fitStyle) {
+            return pick(scan.sections)
         }
         return nil
     }
@@ -170,7 +173,7 @@ struct ProductDataService: ProductDataServicing {
     static func lacksSizeData(_ info: ProductInfo) -> Bool {
         guard !info.isEmpty, let category = info.category else { return true }
         let key: GarmentDimension = category.isBottom ? .waist : .chest
-        return !info.sizeChartSections.contains { section in
+        return !SizeTableReader.suitable(info.sizeChartSections, category: category).contains { section in
             section.chart.sizes.contains { $0.values[key] != nil }
         }
     }
@@ -234,8 +237,9 @@ struct ProductDataService: ProductDataServicing {
     private func readChart(_ info: ProductInfo) async -> SizeChartScan? {
         var sections = info.sizeChartSections
         func best() -> SizeChartScan? {
-            guard !sections.isEmpty else { return nil }
-            return SizeChartScan(sections: sections, chosen: SizeTableReader.best(sections, fit: info.fitStyle,
+            let tables = SizeTableReader.suitable(sections, category: info.category)
+            guard !tables.isEmpty else { return nil }
+            return SizeChartScan(sections: tables, chosen: SizeTableReader.best(tables, fit: info.fitStyle,
                                      category: info.category, audience: info.audience))
         }
         if !Self.lacksSizeData(info) { return best() }

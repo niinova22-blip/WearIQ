@@ -56,10 +56,16 @@ public enum SizeTableReader {
             }
             if !pending.isEmpty {
                 let cols = columns(pending)
-                if cols.contains(where: { $0.dimension != nil }), cols.count >= 2 {
+                // "Beden | Bel" is a table of its own with one column; "Beden | Ayak" is one
+                // too, though nothing in it is read: neither belongs under the header above.
+                let sizeHeaded = hasSizeHeading(pending)
+                if cols.contains(where: { $0.dimension != nil }), cols.count >= 2 || sizeHeaded {
                     flush()
                     header = cols
                     title = titleText(pending, columns: cols)
+                } else if sizeHeaded {
+                    flush()
+                    header = nil
                 }
                 pending = []
             }
@@ -87,13 +93,33 @@ public enum SizeTableReader {
         return sections.count == 1 ? sections[0] : nil
     }
 
+    /// The tables that can be this garment's: one named for, or measuring, the other half
+    /// of the body is not, even when it is the only one on the page.
+    public static func suitable(_ sections: [SizeChartSection], category: GarmentCategory?) -> [SizeChartSection] {
+        guard let category else { return sections }
+        return sections.filter { section in
+            if let title = section.title, let named = GarmentClassifier.category(from: title),
+               named.isBottom != category.isBottom { return false }
+            let dims = Set(section.chart.sizes.flatMap { $0.values.keys })
+            let legs: Set<GarmentDimension> = [.inseam, .outseam, .thigh, .legOpening, .frontRise]
+            guard category.isBottom else {
+                return dims.contains(.chest) || dims.isDisjoint(with: legs.union([.waist, .hip]))
+            }
+            // Chest and waist alone is a general body chart; with a top's lengths it is a top's.
+            guard dims.contains(.chest), dims.isDisjoint(with: legs.union([.hip])) else { return true }
+            return dims.contains(.waist) && dims.isDisjoint(with: [.bodyLength, .sleeveLength, .shoulderWidth])
+        }
+    }
+
     /// Picks the table for this garment when a page or image has several: a store's size
     /// guide often holds tables for tops and trousers, men and women, side by side. A
     /// table for the wrong kind of garment (chest rows for jeans, W/L labels for a shirt)
     /// or the other sex is out; then the product's fit decides, then page order.
     public static func best(_ sections: [SizeChartSection], fit: FitStyle?, category: GarmentCategory?,
                             audience: GarmentAudience?) -> SizeChartSection? {
-        guard sections.count > 1, let category else { return best(sections, fit: fit) }
+        guard let category else { return best(sections, fit: fit) }
+        let sections = suitable(sections, category: category)
+        guard sections.count > 1 else { return best(sections, fit: fit) }
         func score(_ s: SizeChartSection) -> Int {
             var points = 0
             let dims = Set(s.chart.sizes.flatMap { $0.values.keys })
@@ -220,8 +246,19 @@ public enum SizeTableReader {
         let t = (first.text.components(separatedBy: " (").first ?? first.text).trimmingCharacters(in: .whitespaces).uppercased()
         if SizeChartParser.letterSizes.contains(t) { return t }
         // Numeric sizes (EU 34–60, waist 26–44) followed by measurements.
-        if let n = Int(t), (24...64).contains(n), row.count >= 3 { return t }
+        if let n = Int(t), (24...64).contains(n), row.count >= 2 { return t }
         return nil
+    }
+
+    /// A "Beden"/"Size" cell with other cells level with it: the head of a table.
+    static func hasSizeHeading(_ boxes: [TextBox]) -> Bool {
+        let words: Set<String> = ["beden", "size", "numara", "eu", "beden/size", "size/beden"]
+        return boxes.contains { box in
+            let text = SizeChartParser.fold(box.text)
+                .replacingOccurrences(of: #"\(.*?\)"#, with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespaces)
+            return words.contains(text) && boxes.contains { $0 != box && abs($0.midY - box.midY) < 0.5 * box.height }
+        }
     }
 
     static func fitStyle(_ title: String) -> FitStyle? {

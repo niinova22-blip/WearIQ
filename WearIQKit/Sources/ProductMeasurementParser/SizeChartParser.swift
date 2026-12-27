@@ -202,9 +202,48 @@ extension ParsedSizeChart {
 public struct SizeChartParser: Sendable {
     public init() {}
 
+    /// The first table in the text.
     public func parse(_ text: String) -> ParsedSizeChart {
+        let charts = Self.tableBlocks(text).map { chart(lines: $0.lines, text: text) }
+        return charts.first { !$0.sizes.isEmpty } ?? charts.first ?? chart(lines: [], text: text)
+    }
+
+    /// Every table in the text, one per size header, never merged.
+    public func parseSections(_ text: String) -> [SizeChartSection] {
+        Self.tableBlocks(text).compactMap { block in
+            let chart = chart(lines: block.lines, text: text)
+            guard !chart.sizes.isEmpty else { return nil }
+            return SizeChartSection(title: block.title, fitStyle: block.title.flatMap(SizeTableReader.fitStyle), chart: chart)
+        }
+    }
+
+    /// The text cut before each size header after the first. A line naming a garment just
+    /// above a header titles its table.
+    static func tableBlocks(_ text: String) -> [(title: String?, lines: [String])] {
+        var blocks: [(title: String?, lines: [String])] = []
+        var previous: String?
+        var headed = false
+        for line in text.split(whereSeparator: \.isNewline).map({ String($0) }) {
+            let tokens = tokens(line)
+            guard !tokens.isEmpty else { continue }
+            // A later header is mostly labels; "the model wears S, also M" is not one.
+            let header = sizeHeader(tokens).map { !headed || (dimension(for: fold(line)) == nil && $0.count * 2 >= tokens.count) } ?? false
+            if header || blocks.isEmpty {
+                let title = header ? previous.flatMap { GarmentClassifier.category(from: $0) == nil ? nil : $0 } : nil
+                if header, !headed { blocks.removeAll() }
+                blocks.append((title, [line]))
+                headed = headed || header
+            } else {
+                blocks[blocks.count - 1].lines.append(line)
+            }
+            previous = line
+        }
+        return blocks
+    }
+
+    /// One table's lines; `text` is everything around them, for units and kind.
+    private func chart(lines: [String], text: String) -> ParsedSizeChart {
         let lower = Self.fold(text)
-        let lines = text.split(whereSeparator: \.isNewline).map { String($0) }
 
         var unit: ParsedSizeChart.Unit = .cm
         var warnings: [ParsedSizeChart.Warning] = []
