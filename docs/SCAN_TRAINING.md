@@ -191,3 +191,52 @@ Eski ve yeni ağırlıklar aynı test kişilerinde, cm MAE (eski → yeni):
 | ANSUR içinde BMI 30+, görülmemiş | 191 | 1,55 → 1,63 | 1,83 → 1,80 | 1,59 → 1,73 |
 
 Kazanç sivil kilolu vücutlarda; ANSUR'da fark küçük, yalnız ANSUR'un kilolu (çoğu kaslı) alt grubunda kalça 0,14 cm kötüleşti. **Tümü simülasyondur**, gerçek telefonda mezurayla sınanmadı.
+
+## 10. İki fotoğraf (ön + yan) ile dönüş videosunun karşılaştırması (2026-12-28)
+
+Soru: 10 saniyelik dönüş videosu yerine bir ön ve bir yan fotoğraf, göğüs, bel ve kalçayı aynı doğrulukta ölçebilir mi?
+
+**Geçiş kuralı (sonuçlar görülmeden belirlendi):** `normal` ve `unseen` ANSUR test kümelerinde, göğüs, bel ve kalçanın her birinde `iki fotoğraf MAE − engine C MAE ≤ 0,3 cm` olmalı. Biri bile aşarsa sonuç FAIL.
+
+**Yöntem:**
+- İki fotoğraf modeli `TwoViewGirthModel`, seviye başına 28 özellik. Karşısında engine C (27 özellik).
+- İkisi de aynı kişi karışımıyla eğitildi: ANSUR geniş + NHANES BMI 30+ (kişi bazında bölme) geniş, kişi başına 3 kayıt. Seçim yöntemi aynı (ridge ya da ağ, doğrulama MAE'sine göre); her seviyede ikisinde de ağ seçildi.
+- Sınav aynı test kişileri üzerinde. Hiçbir test kişisi eğitim ya da doğrulama satırlarında yok (betik kontrol ediyor).
+- Uygulamadaki ağırlıklar değiştirilmedi.
+
+**Sonuç (test kümesi, MAE, cm; fark = iki fotoğraf − C, + iki fotoğraf daha kötü)**
+
+| Küme | n | Seviye | İki fotoğraf | Dönüş (C) | Fark | Kural |
+|---|---:|---|---:|---:|---:|---|
+| ANSUR, normal | 961 | Göğüs | 1,51 | 1,26 | +0,25 | geçti |
+| | | Bel | 1,78 | 1,36 | +0,43 | **kaldı** |
+| | | Kalça | 1,24 | 1,18 | +0,06 | geçti |
+| ANSUR, görülmemiş | 961 | Göğüs | 2,02 | 1,69 | +0,33 | **kaldı** |
+| | | Bel | 2,72 | 1,84 | +0,87 | **kaldı** |
+| | | Kalça | 1,64 | 1,48 | +0,16 | geçti |
+| NHANES BMI 30+, normal | 414 | Göğüs | 0,86 | 0,73 | +0,13 | (kural dışı) |
+| | | Bel | 2,14 | 1,40 | +0,74 | (kural dışı) |
+| | | Kalça | 1,43 | 1,02 | +0,41 | (kural dışı) |
+| NHANES BMI 30+, görülmemiş | 414 | Göğüs | 1,36 | 1,07 | +0,29 | (kural dışı) |
+| | | Bel | 3,39 | 2,58 | +0,81 | (kural dışı) |
+| | | Kalça | 1,94 | 1,85 | +0,09 | (kural dışı) |
+
+**GATE: FAIL.** İki fotoğraf, bu haliyle dönüş videosunun yerini tutmuyor. Kalça sınırın içinde; göğüs görülmemiş koşullarda sınırı az farkla (0,03 cm) aşıyor; asıl sorun bel (normalde +0,43, görülmemiş koşullarda +0,87 cm; %95'lik hata 4,85 yerine 7,08 cm).
+
+**Sınırlamalar:**
+- Bütün sayılar simülasyondur; gerçek telefonda mezurayla sınanmadı.
+- Kollar simüle edilmiyor. Yan fotoğrafta kolun gövdeyi örtmesi bu yüzden hiç görülmüyor; gerçekte iki fotoğraf sonuçları daha kötü olabilir.
+- Telefon her zaman vücudun ortasına nişan alıyor (eğim açısı buna göre belli). Gerçek kullanıcı böyle tutmayabilir.
+- İki fotoğraf arasında duruş ya da nefes farkı modellenmiyor (yalnız yön ve sallanma değişiyor; öne eğilme ve telefon yana yatıklığı iki karede aynı).
+
+**Çalıştırma** (`WearIQKit` içinden; dönüş verisi için `SCAN_DATA` + `ScanDataExport.export`, iki fotoğraf için `TWOVIEW_DATA` + `TwoViewDataExport.export`, aynı ortam değişkenleriyle):
+
+```sh
+# eğitim: SCAN_DOMAIN=wide SCAN_REPEATS=3, bir de SCAN_SOURCE=nhanes SCAN_NHANES_SPLIT=person ile
+# test: SCAN_DOMAIN=normal ve unseen; NHANES için SCAN_SOURCE=nhanes SCAN_NHANES_SPLIT=person
+TWOVIEW_DATA=two_normal.csv SCAN_DOMAIN=normal swift test --scratch-path .build-opt -Xswiftc -O --filter TwoViewDataExport.export
+cd ..
+python scripts/scan_training/train_two_view.py --train two_wide.csv two_nhanes_wide.csv --turn-train turn_wide.csv turn_nhanes_wide.csv \
+  --test normal=two_normal.csv:turn_normal.csv unseen=two_unseen.csv:turn_unseen.csv \
+         nhanes_normal=two_nhanes_normal.csv:turn_nhanes_normal.csv nhanes_unseen=two_nhanes_unseen.csv:turn_nhanes_unseen.csv
+```
