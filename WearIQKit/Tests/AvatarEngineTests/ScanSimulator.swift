@@ -21,7 +21,7 @@ import WearIQCore
 /// - the mask's pixels: a 640–1280 px tall mask, edges off by a pixel or so, a slight
 ///   dilation that persists through the recording, one frame in twenty widened.
 ///
-/// The arms are left out and their shoulder seams closed (in the turn they are held out
+/// The arms are left out and the holes at the shoulders closed (in the turn they are held out
 /// at shoulder height, above the levels measured). The labels are the girths of the same mesh taken
 /// as a tape would (`SomaModel.measure`), so they are exact for the body that was filmed.
 struct ScanSimulator {
@@ -74,25 +74,28 @@ struct ScanSimulator {
         let floor = v.map(\.y).min() ?? 0
         var verts = v.map { Vec3($0.x, $0.y - floor, $0.z) }
         // The arms are taken out (in the turn they are held out at shoulder height) and
-        // the holes they leave at the shoulder seams closed with a fan from each seam's
-        // centre: the torso's side under the arm, where a tape passes. Raising the shape
-        // model's arms instead isn't possible without its skeleton (not in the bundled
-        // model), and turning them rigidly about the shoulder brought the armpit down to
-        // the chest.
-        let hidden: Set<SomaModel.Part> = [.leftArm, .rightArm, .leftHand, .rightHand]
+        // the holes they leave closed with a fan from each hole's centre: the torso's side
+        // under the arm, where a tape passes. The hole's rim is the edges the torso shared
+        // with the triangles taken out (the arm side of the shoulder seam is gone with
+        // them). Raising the shape model's arms instead isn't possible without its skeleton
+        // (not in the bundled model), and turning them rigidly about the shoulder brought
+        // the armpit down to the chest.
+        let left: Set<SomaModel.Part> = [.leftArm, .leftHand], right: Set<SomaModel.Part> = [.rightArm, .rightHand]
         var tris: [(Int, Int, Int)] = []
+        var rims: [[(Int, Int)]] = [[], []]
         for t in stride(from: 0, to: model.triangles.count - 2, by: 3) {
-            let a = Int(model.triangles[t]), b = Int(model.triangles[t + 1]), c = Int(model.triangles[t + 2])
-            if hidden.contains(model.parts[a]) || hidden.contains(model.parts[b]) || hidden.contains(model.parts[c]) { continue }
-            tris.append((a, b, c))
+            let ids = (0..<3).map { Int(model.triangles[t + $0]) }
+            let kept = ids.filter { !left.contains(model.parts[$0]) && !right.contains(model.parts[$0]) }
+            if kept.count == 3 {
+                tris.append((ids[0], ids[1], ids[2]))
+            } else if kept.count == 2 {
+                rims[ids.contains { left.contains(model.parts[$0]) } ? 0 : 1].append((kept[0], kept[1]))
+            }
         }
-        for side in 0..<2 {
-            let ring = model.rings.shoulder[side]
-            let c = model.centroid(ring, verts)
-            let centre = verts.count
+        for rim in rims where !rim.isEmpty {
+            let c = model.centroid(Array(Set(rim.flatMap { [$0.0, $0.1] })).sorted(), verts)
+            for (i, j) in rim { tris.append((verts.count, i, j)) }
             verts.append(c)
-            let ordered = ring.sorted { atan2(verts[$0].y - c.y, verts[$0].z - c.z) < atan2(verts[$1].y - c.y, verts[$1].z - c.z) }
-            for (i, j) in zip(ordered, ordered.dropFirst() + [ordered[0]]) { tris.append((centre, i, j)) }
         }
         vertices = verts
         statureM = verts[model.points.top].y
@@ -295,9 +298,17 @@ struct ScanSimulator {
         return rec
     }
 
-    /// The width in pixels of the silhouette's run through the centre column on a row:
-    /// where the drawn triangles cross the row, merged where they touch.
+    /// The width in pixels of the silhouette's run through the centre column on a row.
     func run(at y: Float, centre: Float, _ p: [SIMD2<Float>]) -> Double? {
+        let runs = runs(at: y, p)
+        let hit = runs.first { $0.0 <= centre && $0.1 >= centre }
+            ?? runs.min { abs(($0.0 + $0.1) / 2 - centre) < abs(($1.0 + $1.1) / 2 - centre) }
+        return hit.map { Double($0.1 - $0.0) }
+    }
+
+    /// The silhouette's runs on a row, left to right: where the drawn triangles cross
+    /// the row, merged where they touch.
+    func runs(at y: Float, _ p: [SIMD2<Float>]) -> [(Float, Float)] {
         var spans: [(Float, Float)] = []
         for (a, b, c) in drawn {
             let pa = p[a], pb = p[b], pc = p[c]
@@ -310,7 +321,6 @@ struct ScanSimulator {
             guard let l = xs.min(), let r = xs.max() else { continue }
             spans.append((l, r))
         }
-        guard !spans.isEmpty else { return nil }
         spans.sort { $0.0 < $1.0 }
         var merged: [(Float, Float)] = []
         for s in spans {
@@ -320,8 +330,6 @@ struct ScanSimulator {
                 merged.append(s)
             }
         }
-        let hit = merged.first { $0.0 <= centre && $0.1 >= centre }
-            ?? merged.min { abs(($0.0 + $0.1) / 2 - centre) < abs(($1.0 + $1.1) / 2 - centre) }
-        return hit.map { Double($0.1 - $0.0) }
+        return merged
     }
 }

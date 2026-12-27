@@ -78,4 +78,22 @@ import WearIQCore
             }
         }
     }
+
+    /// Seen from any side, the torso is one piece up to the shoulders: nothing left open
+    /// where the arms were taken off.
+    @Test(arguments: [[175.0, 100, 85, 100, 58, 40, 57, 80], [163, 95, 80, 104, 62, 36, 52, 74], [170, 125, 122, 122, 68, 38, 55, 76]])
+    func torsoIsOnePieceWithoutTheArms(target: [Double]) throws {
+        let model = try #require(SomaModel.shared)
+        let v = model.body(for: target, bust: SomaModel.typicalBust(female: target[0] < 170, chest: target[1]))
+        let sim = ScanSimulator(model: model, vertices: v)
+        for degrees in stride(from: Float(0), to: 180, by: 15) {
+            let p = sim.project(theta: degrees * .pi / 180, lean: 0, roll: 0, swayX: 0, swayZ: 0, camHeight: 1, distance: 2.5,
+                                pitch: 0, focal: 800, maskWidth: 720, maskHeight: 1280, zc: sim.torsoCentreZ)
+            let (top, floor) = sim.extent(p)
+            for ratio in stride(from: Float(0.60), through: 0.80, by: 0.005) {
+                let runs = sim.runs(at: top + (1 - ratio) * (floor - top), p)
+                #expect(runs.count == 1, "\(degrees)° at \(ratio) of stature: \(runs.count) runs")
+            }
+        }
+    }
 }
