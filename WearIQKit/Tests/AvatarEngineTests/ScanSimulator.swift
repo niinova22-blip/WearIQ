@@ -36,6 +36,10 @@ struct ScanSimulator {
         }
         mutating func uniform() -> Double { Double(next() >> 11) / Double(1 << 53) }
         mutating func range(_ a: Double, _ b: Double) -> Double { a + (b - a) * uniform() }
+        /// From one of two ranges, at random.
+        mutating func either(_ a: (Double, Double), _ b: (Double, Double)) -> Double {
+            uniform() < 0.5 ? range(a.0, a.1) : range(b.0, b.1)
+        }
         mutating func gaussian() -> Double {
             let u1 = max(uniform(), 1e-12), u2 = uniform()
             return (-2 * log(u1)).squareRoot() * cos(2 * .pi * u2)
@@ -108,6 +112,91 @@ struct ScanSimulator {
         return JointHeights.levelRatios.mapValues { level in hip + (level - 0.52) / (0.80 - 0.52) * (shoulder - hip) }
     }
 
+    /// One draw of a domain's recording conditions: the camera, the mask and the person.
+    struct Conditions {
+        var shifted: Bool
+        var roll: Float, lean: Float
+        var lopsided: Double
+        var ratios: [BodyLevel: Double]
+        var hair: Float, distance: Float, camHeight: Float, vfov: Float
+        var maskHeight: Float, maskWidth: Float
+        var edgeNoise: Double
+        var focal: Float
+        /// Aimed at the middle of the body.
+        var pitch: Float
+        /// A slight dilation of the mask that stays all recording.
+        var dilation: Double
+    }
+
+    func conditions(rng: inout RNG, domain: Domain, off: Set<String> = []) -> Conditions {
+        let shifted: Bool = switch domain {
+        case .normal: false
+        case .shifted: true
+        case .wide, .unseen: rng.uniform() < 0.5
+        }
+        let unseen = domain == .unseen
+        let roll = unseen ? Float((rng.uniform() < 0.5 ? -1 : 1) * rng.range(2, 5) * .pi / 180) : 0
+        let lean = unseen ? Float((rng.uniform() < 0.5 ? -1 : 1) * rng.range(1, 4) * .pi / 180) : 0
+        let lopsided = unseen ? rng.range(0.5, 2.5) * (rng.uniform() < 0.5 ? -1 : 1) : 0
+        var ratios = levelRatios(rng: &rng)
+        if off.contains("levels") {
+            let h = statureM
+            ratios = [.chest: Double(vertices[model.points.nipple].y / h), .waist: Double(vertices[model.points.navel].y / h),
+                      .hip: Double(vertices[model.points.buttock].y / h)]
+        }
+        let hair = off.contains("hair") ? 0 : Float(unseen ? rng.range(0, 0.024) : shifted ? rng.range(0.012, 0.035) : rng.range(0.005, 0.03))
+        let distance = off.contains("camera") ? 60 : Float(shifted ? rng.either((1.6, 2.0), (3.2, 3.8)) : rng.range(2.0, 3.2))
+        let camHeight = Float(shifted ? rng.either((0.35, 0.6), (1.3, 1.55)) : rng.range(0.6, 1.3))
+        let vfov = (off.contains("camera") ? 2.4 : Float(shifted ? rng.either((64, 70), (78, 84)) : rng.range(70, 78))) * .pi / 180
+        let maskHeight = Float(shifted ? rng.range(480, 640) : rng.range(640, 1280)), maskWidth = maskHeight * 9 / 16
+        let edgeNoise = shifted ? 2.0 : 1.0
+        let focal = maskHeight / 2 / tan(vfov / 2)
+        let pitch = atan2(statureM / 2 - camHeight, distance)
+        let dilation = off.contains("mask") ? 0 : shifted ? rng.range(-0.5, 3) : 0.5 + 0.8 * rng.gaussian()
+        return Conditions(shifted: shifted, roll: roll, lean: lean, lopsided: lopsided, ratios: ratios, hair: hair,
+                          distance: distance, camHeight: camHeight, vfov: vfov, maskHeight: maskHeight,
+                          maskWidth: maskWidth, edgeNoise: edgeNoise, focal: focal, pitch: pitch, dilation: dilation)
+    }
+
+    /// The torso's own centre: the body turns about it.
+    var torsoCentreZ: Float {
+        let torsoZ = model.parts.indices.filter { model.parts[$0] == .torso }.map { vertices[$0].z }
+        return (torsoZ.min()! + torsoZ.max()!) / 2
+    }
+
+    /// Every vertex in the mask's pixels: the body turned by `theta` about its torso centre
+    /// (`zc`), leaning, swayed, seen by a pitched and maybe rolled camera.
+    func project(theta: Float, lean: Float, roll: Float, swayX: Float, swayZ: Float, camHeight: Float,
+                 distance: Float, pitch: Float, focal: Float, maskWidth: Float, maskHeight: Float,
+                 zc: Float) -> [SIMD2<Float>] {
+        let ct = cos(theta), st = sin(theta)
+        let cp = cos(pitch), sp = sin(pitch)
+        let cl = cos(lean), sl = sin(lean), cr = cos(roll), sr = sin(roll)
+        var proj = [SIMD2<Float>](repeating: .zero, count: vertices.count)
+        for (i, q) in vertices.enumerated() {
+            // Leaning about the ankles, forward or back.
+            let p = lean == 0 ? q : Vec3(q.x, q.y * cl - (q.z - zc) * sl, zc + q.y * sl + (q.z - zc) * cl)
+            let x = p.x, z = p.z - zc
+            let wx = x * ct + z * st + swayX, wz = -x * st + z * ct + swayZ
+            // Camera at (0, camHeight, distance) looking along −z, pitched down.
+            let cx = wx, cy = p.y - camHeight, cz = wz - distance
+            let ry = cy * cp + cz * sp, rz = -cy * sp + cz * cp
+            let u = focal * cx / -rz, v = -focal * ry / -rz
+            // The phone held off level turns the picture about its centre.
+            proj[i] = SIMD2(maskWidth / 2 + u * cr - v * sr, maskHeight / 2 + u * sr + v * cr)
+        }
+        return proj
+    }
+
+    /// The top of the head (without hair) and the soles, from the drawn outline.
+    func extent(_ proj: [SIMD2<Float>]) -> (top: Float, floor: Float) {
+        var top = Float.greatestFiniteMagnitude, floor = -Float.greatestFiniteMagnitude
+        for (a, b, c) in drawn {
+            for i in [a, b, c] { top = min(top, proj[i].y); floor = max(floor, proj[i].y) }
+        }
+        return (top, floor)
+    }
+
     /// One filmed turn.
     /// Diagnostics: the effects named in `off` are left out ("levels": the body's own
     /// nipple, navel and seat heights; "hair"; "camera": a far, narrow camera, no
@@ -132,42 +221,14 @@ struct ScanSimulator {
 
     func record(heightCm: Double, rng: inout RNG, off: Set<String> = [], domain: Domain = .normal,
                 stops: Bool = false) -> Recording {
-        let shifted: Bool = switch domain {
-        case .normal: false
-        case .shifted: true
-        case .wide, .unseen: rng.uniform() < 0.5
-        }
-        let unseen = domain == .unseen
-        let roll = unseen ? Float((rng.uniform() < 0.5 ? -1 : 1) * rng.range(2, 5) * .pi / 180) : 0
-        let lean = unseen ? Float((rng.uniform() < 0.5 ? -1 : 1) * rng.range(1, 4) * .pi / 180) : 0
-        let lopsided = unseen ? rng.range(0.5, 2.5) * (rng.uniform() < 0.5 ? -1 : 1) : 0
-        var ratios = levelRatios(rng: &rng)
-        if off.contains("levels") {
-            let h = statureM
-            ratios = [.chest: Double(vertices[model.points.nipple].y / h), .waist: Double(vertices[model.points.navel].y / h),
-                      .hip: Double(vertices[model.points.buttock].y / h)]
-        }
-        func either(_ a: (Double, Double), _ b: (Double, Double)) -> Double {
-            rng.uniform() < 0.5 ? rng.range(a.0, a.1) : rng.range(b.0, b.1)
-        }
-        let hair = off.contains("hair") ? 0 : Float(unseen ? rng.range(0, 0.024) : shifted ? rng.range(0.012, 0.035) : rng.range(0.005, 0.03))
-        let distance = off.contains("camera") ? 60 : Float(shifted ? either((1.6, 2.0), (3.2, 3.8)) : rng.range(2.0, 3.2))
-        let camHeight = Float(shifted ? either((0.35, 0.6), (1.3, 1.55)) : rng.range(0.6, 1.3))
-        let vfov = (off.contains("camera") ? 2.4 : Float(shifted ? either((64, 70), (78, 84)) : rng.range(70, 78))) * .pi / 180
-        let maskHeight = Float(shifted ? rng.range(480, 640) : rng.range(640, 1280)), maskWidth = maskHeight * 9 / 16
-        let edgeNoise = shifted ? 2.0 : 1.0
-        let focal = maskHeight / 2 / tan(vfov / 2)
-        // Aimed at the middle of the body.
-        let pitch = atan2(statureM / 2 - camHeight, distance)
-        let cp = cos(pitch), sp = sin(pitch)
-        // A slight dilation of the mask that stays all recording, and per-edge noise.
-        let dilation = off.contains("mask") ? 0 : shifted ? rng.range(-0.5, 3) : 0.5 + 0.8 * rng.gaussian()
-        // The torso's own centre: the body turns about it.
-        let torsoZ = model.parts.indices.filter { model.parts[$0] == .torso }.map { vertices[$0].z }
-        let zc = (torsoZ.min()! + torsoZ.max()!) / 2
+        let c = conditions(rng: &rng, domain: domain, off: off)
+        let (shifted, roll, lean, lopsided, ratios) = (c.shifted, c.roll, c.lean, c.lopsided, c.ratios)
+        let (hair, distance, camHeight, pitch, focal) = (c.hair, c.distance, c.camHeight, c.pitch, c.focal)
+        let (maskWidth, maskHeight, edgeNoise, dilation) = (c.maskWidth, c.maskHeight, c.edgeNoise, c.dilation)
+        let zc = torsoCentreZ
 
         // Turning as the app's users do (FilmedTurnValidationTests): 8–12 s, unevenly.
-        let duration = shifted ? either((6, 8), (12, 16)) : rng.range(8, 12), wobble = 0.12 * rng.uniform(), phase = rng.uniform() * 2 * .pi
+        let duration = shifted ? rng.either((6, 8), (12, 16)) : rng.range(8, 12), wobble = 0.12 * rng.uniform(), phase = rng.uniform() * 2 * .pi
         let still = rng.range(0.3, 0.9), rest = 0.8
         var turn = TurnRecording()
         var widths: [BodyLevel: [[Double?]]] = [:]
@@ -181,27 +242,11 @@ struct ScanSimulator {
             let theta = Float(degrees * .pi / 180)
             // Standing on one spot, not perfectly: a centimetre of drift.
             if !off.contains("sway") { swayX = 0.9 * swayX + 0.003 * rng.gaussian(); swayZ = 0.9 * swayZ + 0.003 * rng.gaussian() }
-            let ct = cos(theta), st = sin(theta)
-            // Project every drawn vertex: turn about the torso centre, then the camera.
-            var proj = [SIMD2<Float>](repeating: .zero, count: vertices.count)
-            let cl = cos(lean), sl = sin(lean), cr = cos(roll), sr = sin(roll)
-            for (i, q) in vertices.enumerated() {
-                // Leaning about the ankles, forward or back.
-                let p = lean == 0 ? q : Vec3(q.x, q.y * cl - (q.z - zc) * sl, zc + q.y * sl + (q.z - zc) * cl)
-                let x = p.x, z = p.z - zc
-                let wx = x * ct + z * st + Float(swayX), wz = -x * st + z * ct + Float(swayZ)
-                // Camera at (0, camHeight, distance) looking along −z, pitched down.
-                let cx = wx, cy = p.y - camHeight, cz = wz - distance
-                let ry = cy * cp + cz * sp, rz = -cy * sp + cz * cp
-                let u = focal * cx / -rz, v = -focal * ry / -rz
-                // The phone held off level turns the picture about its centre.
-                proj[i] = SIMD2(maskWidth / 2 + u * cr - v * sr, maskHeight / 2 + u * sr + v * cr)
-            }
-            // The top of the head (plus hair) and the soles, from the drawn outline.
-            var top = Float.greatestFiniteMagnitude, floor = -Float.greatestFiniteMagnitude
-            for (a, b, c) in drawn {
-                for i in [a, b, c] { top = min(top, proj[i].y); floor = max(floor, proj[i].y) }
-            }
+            let proj = project(theta: theta, lean: lean, roll: roll, swayX: Float(swayX), swayZ: Float(swayZ),
+                               camHeight: camHeight, distance: distance, pitch: pitch, focal: focal,
+                               maskWidth: maskWidth, maskHeight: maskHeight, zc: zc)
+            // The top of the head (plus hair) and the soles.
+            var (top, floor) = extent(proj)
             let headPx = (floor - top) / statureM
             top -= hair * headPx
             let personPx = Double(floor - top)

@@ -50,13 +50,8 @@ import WearIQCore
         return cols.joined(separator: ",")
     }
 
-    @Test func export() throws {
-        guard let path = ProcessInfo.processInfo.environment["SCAN_DATA"] else { return }
-        let model = try #require(SomaModel.shared)
-        let limit = ProcessInfo.processInfo.environment["SCAN_LIMIT"].flatMap(Int.init) ?? .max
-        let repeats = ProcessInfo.processInfo.environment["SCAN_REPEATS"].flatMap(Int.init) ?? 1
-        let env = ProcessInfo.processInfo.environment
-        let domain = ScanSimulator.Domain(rawValue: env["SCAN_DOMAIN"] ?? "normal") ?? .normal
+    /// The bodies asked for (`SCAN_SOURCE`), in ANSUR II's columns and units.
+    static func subjects(env: [String: String]) -> [([String: String], BodySex)] {
         var subjects: [([String: String], BodySex)] = []
         // NHANES is a test set unless asked for by person: then 70% of its heavy bodies
         // train the model and the rest stay unseen.
@@ -91,6 +86,17 @@ import WearIQCore
                 subjects += Population.csv(file).map { ($0, sex) }
             }
         }
+        return subjects
+    }
+
+    @Test func export() throws {
+        guard let path = ProcessInfo.processInfo.environment["SCAN_DATA"] else { return }
+        let model = try #require(SomaModel.shared)
+        let limit = ProcessInfo.processInfo.environment["SCAN_LIMIT"].flatMap(Int.init) ?? .max
+        let repeats = ProcessInfo.processInfo.environment["SCAN_REPEATS"].flatMap(Int.init) ?? 1
+        let env = ProcessInfo.processInfo.environment
+        let domain = ScanSimulator.Domain(rawValue: env["SCAN_DOMAIN"] ?? "normal") ?? .normal
+        let subjects = Self.subjects(env: env)
         let chosen = Array(subjects.prefix(limit))
         let out = Rows()
         DispatchQueue.concurrentPerform(iterations: chosen.count) { n in
