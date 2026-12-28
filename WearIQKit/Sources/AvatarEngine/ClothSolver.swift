@@ -7,8 +7,8 @@ import Foundation
 /// each other (bending, push only: cloth buckles rather than compressing), with a
 /// compliance from the drape coefficient. Each vertex carries its share of the fabric's
 /// weight. Gravity pulls it down; contacts with the body are resolved along the distance
-/// field's gradient with friction (fabric pressed on the body slides only as much as its
-/// grip lets it); fabric too close to itself that isn't neighbouring in the mesh is
+/// field's gradient with Coulomb friction (it holds until the pull along the body beats
+/// the fabric's grip times the press); fabric too close to itself that isn't neighbouring in the mesh is
 /// pushed apart, so layers don't pass through each other; and where it hangs from
 /// (shoulders, waistband) stays put. What's left stretched past its cut length is the
 /// strain; where it presses on the body is the contact.
@@ -165,6 +165,9 @@ struct TriangleCloth {
         var velocity = [Vec3](repeating: Vec3(0, 0, 0), count: positions.count)
         var touching = [Bool](repeating: false, count: positions.count)
         var normal = [Vec3](repeating: Vec3(0, 0, 0), count: positions.count)
+        // How far each vertex was pushed out of what it rests on during this step: the
+        // normal force friction is proportional to.
+        var depth = [Float](repeating: 0, count: positions.count)
         var stretchLambda = [Float](repeating: 0, count: edges.count)
         var bendLambda = [Float](repeating: 0, count: bends.count)
 
@@ -208,6 +211,7 @@ struct TriangleCloth {
                     if len > tether.length { positions[i] = positions[tether.anchor] + d * (tether.length / len) }
                 }
                 if positions[i].y < thickness {
+                    depth[i] += thickness - positions[i].y
                     positions[i].y = thickness
                     touching[i] = true
                     normal[i] = Vec3(0, 1, 0)
@@ -216,6 +220,7 @@ struct TriangleCloth {
                 guard d < 0 else { continue }
                 let g = gradient(body, at: positions[i])
                 positions[i] = positions[i] - g * d
+                depth[i] -= d
                 touching[i] = true
                 normal[i] = g
             }
@@ -313,6 +318,7 @@ struct TriangleCloth {
             }
             touching = [Bool](repeating: false, count: positions.count)
             resetLambdas()
+            for k in depth.indices { depth[k] = 0 }
             for i in positions.indices where !pinned[i] {
                 positions[i] = positions[i] + velocity[i] * dt + gravity
             }
@@ -320,14 +326,22 @@ struct TriangleCloth {
             separate()
             collide()
             for i in positions.indices {
+                // Coulomb friction (as in Macklin et al. 2014, "Unified particle physics"):
+                // of the slide along the body this step, up to μ times the depth pushed
+                // out is undone, all of it when that covers it, so cloth holds where the
+                // pull along is under μ times the press and slides where it's more.
+                if touching[i], !pinned[i] {
+                    let n = normal[i]
+                    let moved = positions[i] - start[i]
+                    let along = moved - n * moved.dot(n)
+                    let length = along.length
+                    if length > 0 { positions[i] = positions[i] - along * min(1, fabric.friction * depth[i] / length) }
+                }
                 var v = (positions[i] - start[i]) * (1 / dt)
                 if touching[i] {
-                    // Friction: sliding along the body is held back by the fabric's grip;
-                    // motion into the body is gone.
+                    // Motion into the body is gone.
                     let n = normal[i]
-                    let normalSpeed = v.dot(n)
-                    let along = v - n * normalSpeed
-                    v = along * max(0, 1 - 2 * fabric.friction) + n * max(0, normalSpeed)
+                    v = v - n * min(0, v.dot(n))
                 }
                 velocity[i] = v * motion.damping
             }

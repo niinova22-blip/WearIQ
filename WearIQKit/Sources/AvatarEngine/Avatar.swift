@@ -895,6 +895,13 @@ extension BodyModel {
         }
     }
 
+    /// How far out the fabric bunched by extra length stands, `along` a hem's or cuff's
+    /// stack of `length`, on a garment meshed at `cell`: ripples four cells long, so the
+    /// mesh's flat faces still trace them (shorter ones alias into noise).
+    static func stackRipple(along: Float, length: Float, cell: Float) -> Float {
+        0.007 * 0.5 * (1 + cos(along / (4 * cell) * 2 * .pi)) * (1 - along / length * 0.5)
+    }
+
     func dress(_ pattern: Pattern, cell: Float, animated: Bool = false, under: ((Vec3) -> Float)? = nil) -> Dressed {
         let fit = pattern.fit, fabric = pattern.fabric
         let parts = pattern.parts, lo = pattern.lo, hi = pattern.hi, pinnedAbove = pattern.pinnedAbove
@@ -1023,7 +1030,7 @@ extension BodyModel {
             for stack in stacks where stack.part == tags[i] {
                 let along = (p - stack.start).dot(stack.axis)
                 guard along >= 0, along <= stack.length else { continue }
-                push += 0.007 * 0.5 * (1 + cos(along / 0.018 * 2 * .pi)) * (1 - along / stack.length * 0.5)
+                push += Self.stackRipple(along: along, length: stack.length, cell: cell)
             }
             if push > 0 { mesh.positions[i] = mesh.positions[i] + mesh.normals[i] * push }
         }
