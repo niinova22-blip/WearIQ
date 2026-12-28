@@ -25,8 +25,7 @@ public enum HTMLSizeTables {
         }
         let rowsFirst = SizeTableReader.sections(from: boxes)
         if !rowsFirst.isEmpty { return rowsFirst }
-        let chart = SizeChartParser().parse(grid.map { $0.joined(separator: "  ") }.joined(separator: "\n"))
-        return chart.sizes.isEmpty ? [] : [SizeChartSection(title: nil, fitStyle: nil, chart: chart)]
+        return SizeChartParser().parseSections(grid.map { $0.joined(separator: "  ") }.joined(separator: "\n"))
     }
 
     static func tables(in html: String) -> [[[String]]] {

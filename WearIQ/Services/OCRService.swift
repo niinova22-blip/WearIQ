@@ -48,8 +48,7 @@ struct OCRService: SizeChartReading {
             let boxes = try await recognize(image)
             sections = SizeTableReader.sections(from: boxes)
             if sections.isEmpty {
-                let chart = SizeChartParser().parse(OCRLineAssembler.assemble(boxes))
-                if !chart.sizes.isEmpty { sections = [SizeChartSection(title: nil, fitStyle: nil, chart: chart)] }
+                sections = SizeChartParser().parseSections(OCRLineAssembler.assemble(boxes))
             }
         } catch {
             if structured.isEmpty { throw error }

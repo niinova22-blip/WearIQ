@@ -32,7 +32,7 @@ public struct SizeChartSection: Equatable, Sendable {
 /// columns we don't use (collar, hem) don't shift values into the wrong column.
 public enum SizeTableReader {
     public static func sections(from boxes: [TextBox]) -> [SizeChartSection] {
-        let fullText = SizeChartParser.fold(boxes.map(\.text).joined(separator: " "))
+        let fullText = boxes.map(\.text).joined(separator: " ")
         var sections: [SizeChartSection] = []
         var header: [Column]?
         var title: String?
@@ -56,10 +56,16 @@ public enum SizeTableReader {
             }
             if !pending.isEmpty {
                 let cols = columns(pending)
-                if cols.contains(where: { $0.dimension != nil }), cols.count >= 2 {
+                // "Beden | Bel" is a table of its own with one column; "Beden | Ayak" is one
+                // too, though nothing in it is read: neither belongs under the header above.
+                let sizeHeaded = hasSizeHeading(pending)
+                if cols.contains(where: { $0.dimension != nil }), cols.count >= 2 || sizeHeaded {
                     flush()
                     header = cols
                     title = titleText(pending, columns: cols)
+                } else if sizeHeaded {
+                    flush()
+                    header = nil
                 }
                 pending = []
             }
@@ -87,13 +93,33 @@ public enum SizeTableReader {
         return sections.count == 1 ? sections[0] : nil
     }
 
+    /// The tables that can be this garment's: one named for, or measuring, the other half
+    /// of the body is not, even when it is the only one on the page.
+    public static func suitable(_ sections: [SizeChartSection], category: GarmentCategory?) -> [SizeChartSection] {
+        guard let category else { return sections }
+        return sections.filter { section in
+            if let title = section.title, let named = GarmentClassifier.category(namedIn: title),
+               named.isBottom != category.isBottom { return false }
+            let dims = Set(section.chart.sizes.flatMap { $0.values.keys })
+            let legs: Set<GarmentDimension> = [.inseam, .outseam, .thigh, .legOpening, .frontRise]
+            guard category.isBottom else {
+                return dims.contains(.chest) || dims.isDisjoint(with: legs.union([.waist, .hip]))
+            }
+            // Chest and waist alone is a general body chart; with a top's lengths it is a top's.
+            guard dims.contains(.chest), dims.isDisjoint(with: legs.union([.hip])) else { return true }
+            return dims.contains(.waist) && dims.isDisjoint(with: [.bodyLength, .sleeveLength, .shoulderWidth])
+        }
+    }
+
     /// Picks the table for this garment when a page or image has several: a store's size
     /// guide often holds tables for tops and trousers, men and women, side by side. A
     /// table for the wrong kind of garment (chest rows for jeans, W/L labels for a shirt)
     /// or the other sex is out; then the product's fit decides, then page order.
     public static func best(_ sections: [SizeChartSection], fit: FitStyle?, category: GarmentCategory?,
                             audience: GarmentAudience?) -> SizeChartSection? {
-        guard sections.count > 1, let category else { return best(sections, fit: fit) }
+        guard let category else { return best(sections, fit: fit) }
+        let sections = suitable(sections, category: category)
+        guard sections.count > 1 else { return best(sections, fit: fit) }
         func score(_ s: SizeChartSection) -> Int {
             var points = 0
             let dims = Set(s.chart.sizes.flatMap { $0.values.keys })
@@ -109,7 +135,7 @@ public enum SizeTableReader {
             if let title = s.title {
                 let said = GarmentClassifier.audience(from: title)
                 if let said, let audience { points += said == audience ? 2 : -4 }
-                if let kind = GarmentClassifier.category(from: title) {
+                if let kind = GarmentClassifier.category(namedIn: title) {
                     points += kind == category ? 2 : (kind.isBottom == category.isBottom ? 1 : -3)
                 }
             }
@@ -220,8 +246,19 @@ public enum SizeTableReader {
         let t = (first.text.components(separatedBy: " (").first ?? first.text).trimmingCharacters(in: .whitespaces).uppercased()
         if SizeChartParser.letterSizes.contains(t) { return t }
         // Numeric sizes (EU 34–60, waist 26–44) followed by measurements.
-        if let n = Int(t), (24...64).contains(n), row.count >= 3 { return t }
+        if let n = Int(t), (24...64).contains(n), row.count >= 2 { return t }
         return nil
+    }
+
+    /// A "Beden"/"Size" cell with other cells level with it: the head of a table.
+    static func hasSizeHeading(_ boxes: [TextBox]) -> Bool {
+        let words: Set<String> = ["beden", "size", "numara", "eu", "beden/size", "size/beden"]
+        return boxes.contains { box in
+            let text = SizeChartParser.fold(box.text)
+                .replacingOccurrences(of: #"\(.*?\)"#, with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespaces)
+            return words.contains(text) && boxes.contains { $0 != box && abs($0.midY - box.midY) < 0.5 * box.height }
+        }
     }
 
     static func fitStyle(_ title: String) -> FitStyle? {
@@ -239,40 +276,49 @@ public enum SizeTableReader {
         var warnings: [ParsedSizeChart.Warning] = []
         var sizes: [SizeEntry] = []
         var conflicting = Set<GarmentDimension>()
-        for row in rows {
-            var values: [GarmentDimension: (mid: Double, halfRange: Double)] = [:]
-            for cell in row.cells {
-                guard let v = SizeChartParser.value(cell.text) else { continue }
+        typealias Cell = (dimension: GarmentDimension, mid: Double, halfRange: Double, unit: ParsedSizeChart.Unit?, halved: Bool)
+        let read: [(label: String, cells: [Cell])] = rows.map { row in
+            (row.label, row.cells.compactMap { cell -> Cell? in
+                guard let v = SizeChartParser.value(cell.text) else { return nil }
                 let center = cell.minX + cell.width / 2
                 guard let col = header.min(by: { abs($0.centerX - center) < abs($1.centerX - center) }),
-                      let dim = col.dimension else { continue }
+                      let dim = col.dimension else { return nil }
+                // The cell's own mark, else its column's heading ("Bel (inç)").
+                let heading = col.boxes.map(\.text).joined(separator: " ")
+                let unit = SizeChartParser.unit(of: cell.text) ?? SizeChartParser.unit(of: heading)
+                let halved = SizeChartParser.containsAny(SizeChartParser.fold(heading), ["1/2", "½", "yarim", "half"])
+                return (dim, v.mid, v.halfRange, unit, halved)
+            })
+        }
+        let tableUnit = SizeChartParser.unit(ofTable: fullText, unmarked: read.flatMap(\.cells)
+            .filter { $0.unit == nil }.map { ($0.dimension, $0.mid, $0.halved) })
+        var inch = false
+        for row in read {
+            var values: [GarmentDimension: MeasuredValue] = [:]
+            for cell in row.cells {
+                guard let unit = cell.unit ?? tableUnit else {
+                    conflicting.insert(cell.dimension)
+                    continue
+                }
+                if unit == .inch { inch = true }
+                let factor = unit == .inch ? 2.54 : 1
+                let value = MeasuredValue(cm: cell.mid * factor, uncertaintyCm: max(cell.halfRange, 0.5) * factor,
+                                          source: .manual)
                 // Two columns of one name ("Bel" twice, one for the body, one for the
                 // garment) with different numbers: neither is taken.
-                if let earlier = values[dim], abs(earlier.mid - v.mid) > max(1.5, earlier.halfRange, v.halfRange) {
-                    conflicting.insert(dim)
+                if let earlier = values[cell.dimension], SizeChartParser.differs(earlier, value) {
+                    conflicting.insert(cell.dimension)
                 }
-                values[dim] = v
+                values[cell.dimension] = value
             }
-            if !values.isEmpty {
-                sizes.append(SizeEntry(label: row.label, values: values.mapValues {
-                    MeasuredValue(cm: $0.mid, uncertaintyCm: max($0.halfRange, 0.5), source: .manual)
-                }))
-            }
+            // Kept even when empty here: `suspending` must record what was held back.
+            if !row.cells.isEmpty { sizes.append(SizeEntry(label: row.label, values: values)) }
         }
         guard !sizes.isEmpty else { return nil }
+        let named = SizeChartParser.units(in: fullText)
+        if !named.cm && !named.inch { warnings.append(.unitAssumedCentimetres) }
 
-        let inch = SizeChartParser.containsAny(fullText, ["inch", "inches", "(in)"])
-        if inch {
-            sizes = sizes.map { s in
-                SizeEntry(label: s.label, values: s.values.mapValues {
-                    MeasuredValue(cm: $0.cm * 2.54, uncertaintyCm: $0.uncertaintyCm * 2.54, source: .manual)
-                })
-            }
-        } else if !SizeChartParser.containsAny(fullText, ["cm", "santim"]) {
-            warnings.append(.unitAssumedCentimetres)
-        }
-
-        let kind = SizeChartParser.chartKind(fullText)
+        let kind = SizeChartParser.chartKind(SizeChartParser.fold(fullText))
         if kind == nil { warnings.append(.chartKindUnknown) }
         return ParsedSizeChart(sizes: sizes, kind: kind, unit: inch ? .inch : .cm, warnings: warnings)
             .suspending(conflicting).plausibilityChecked()

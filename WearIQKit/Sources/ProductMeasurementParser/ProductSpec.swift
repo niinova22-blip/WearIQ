@@ -20,9 +20,10 @@ public enum ProductSpec {
         var property: SizeChartSection.StructuredProperty?
         var source = Source.store
         let audience = info.audience ?? fallbackAudience
-        if !info.sizeChartSections.isEmpty {
-            let section = SizeTableReader.best(info.sizeChartSections, fit: info.fitStyle, category: category,
-                                               audience: audience) ?? info.sizeChartSections[0]
+        let tables = SizeTableReader.suitable(info.sizeChartSections, category: category)
+        if !tables.isEmpty {
+            let section = SizeTableReader.best(tables, fit: info.fitStyle, category: category,
+                                               audience: audience) ?? tables[0]
             chart = section.chart
             property = section.structuredProperty
             if let f = section.fitStyle { fit = f }
