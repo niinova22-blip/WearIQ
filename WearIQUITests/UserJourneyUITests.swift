@@ -91,17 +91,19 @@ final class UserJourneyUITests: XCTestCase {
 
         // Me: every row opens and comes back; every toggle and picker answers.
         tap(tab("me"), "Me tab")
-        scrolledTo(app.buttons["Edit measurements"], "Edit measurements (the profile has no measurements)")
-        for row in ["Size passport", "Shopping memory", "Measurement changes", "My 3D avatar"] {
-            scrolledTo(app.buttons[row], row).tap()
+        scrolledTo(app.buttons["All measurements"], "All measurements (the profile has no measurements)")
+        // The avatar is at the top of the screen, the other rows below it.
+        for row in ["My 3D avatar", "Size passport", "Shopping memory", "Measurement changes"] {
+            scrolledTo(app.buttons[row], row, down: row != "My 3D avatar").tap()
             if row == "My 3D avatar" {
-                XCTAssertTrue(app.staticTexts["Chest"].waitForExistence(timeout: 30), "the 3D body's sliders are missing")
+                XCTAssertTrue(app.sliders.firstMatch.waitForExistence(timeout: 30), "the 3D body's sliders are missing")
             }
             XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 8))
             back()
             XCTAssertTrue(tab("me").waitForExistence(timeout: 8), "\(row) didn't come back")
         }
 
+        tap(app.buttons["me.settings"].firstMatch, "Settings gear")
         scrolledTo(app.switches["Interface sounds"], "Interface sounds").tap()
         scrolledTo(button(containing: "Size system"), "Size system picker").tap()
         tap(app.buttons["Türkiye"], "Türkiye size system")

@@ -91,7 +91,7 @@ struct BetweenSizesCard: View {
             let new = container.fitEngine.analyze(body: body, garment: spec, preference: preference)
             if let key = productKey {
                 let saved = FetchDescriptor<SavedAnalysis>(predicate: #Predicate { $0.productKey == key })
-                if let item = try modelContext.fetch(saved).first {
+                if let item = try modelContext.fetch(saved).first, item.personID == personID {
                     item.analysisData = try JSONEncoder().encode(new)
                 }
             }

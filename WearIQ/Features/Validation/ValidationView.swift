@@ -63,6 +63,7 @@ struct ValidationView: View {
                 if let jsonURL { ShareLink("Share as JSON (with stop profiles)", item: jsonURL) }
             }
         }
+        .themedList()
         .navigationTitle("Measurement validation")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: store.records) {

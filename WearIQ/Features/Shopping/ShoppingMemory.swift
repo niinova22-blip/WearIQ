@@ -106,6 +106,7 @@ struct ShoppingMemoryView: View {
                 SafariSetupSection()
             }
         }
+        .themedList()
         .navigationTitle("Shopping memory")
     }
 

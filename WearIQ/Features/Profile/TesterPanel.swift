@@ -130,6 +130,7 @@ struct TesterPanelView: View {
                 }
             }
         }
+        .themedList()
         .navigationTitle("Test panel")
         .confirmationDialog("Remove the test shoppers and their checks?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Remove", role: .destructive) {
@@ -170,6 +171,7 @@ struct TesterPanelView: View {
                 List(checks) { saved in
                     NavigationLink { FitResultView(saved: saved) } label: { ScanHistoryRow(saved: saved) }
                 }
+                .themedList()
                 .navigationTitle(persona.name)
             } label: {
                 LabeledContent("Checked products", value: "\(checks.count)")

@@ -84,6 +84,7 @@ struct MeasurementTrackingView: View {
                     }
                 }
             }
+            .themedList()
         }
     }
 }

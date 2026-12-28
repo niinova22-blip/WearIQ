@@ -378,6 +378,7 @@ private struct ColorPreferencesView: View {
             Section("Colours I like") { toggles($favoriteRaw) }
             Section("Colours I avoid") { toggles($avoidedRaw) }
         }
+        .themedList()
         .navigationTitle("Colour preferences")
     }
 

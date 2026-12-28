@@ -1,9 +1,8 @@
 import AvatarEngine
-import SwiftData
 import SwiftUI
-import WearIQCore
 
-struct ProfileView: View {
+/// The app's settings, behind the gear on the "Me" tab.
+struct SettingsView: View {
     @Environment(AppContainer.self) private var container
     @Environment(\.openURL) private var openURL
 
@@ -12,68 +11,16 @@ struct ProfileView: View {
         let code = Bundle.main.preferredLocalizations.first ?? "en"
         return Locale(identifier: code).localizedString(forLanguageCode: code)?.capitalized(with: Locale(identifier: code)) ?? code
     }
-    @Query(sort: \StoredBodyProfile.createdAt, order: .reverse) private var profiles: [StoredBodyProfile]
     @State private var confirmDelete = false
     @State private var deleteError: String?
-    @State private var showRescan = false
-    @State private var editing: BodyProfile?
     @State private var showPaywall = false
-    @Query(sort: \PurchaseRecord.createdAt, order: .reverse) private var purchases: [PurchaseRecord]
     @AppStorage("soundsEnabled") private var soundsEnabled = true
     @AppStorage("outfitReminder") private var outfitReminder = false
     @State private var notificationsOff = false
     @State private var restoreMessage: String?
 
-    /// The latest purchase per brand.
-    private var brandSizes: [PurchaseRecord] {
-        var seen = Set<String>()
-        return purchases.filter { !$0.isPending && $0.personID == container.activePersonID && seen.insert($0.brand.lowercased()).inserted }
-    }
-
     var body: some View {
         List {
-            PeopleSection()
-            Section {
-                if let profile = profiles.of(container.activePersonID).first?.profile {
-                    ForEach(MeasurementReviewModel.order, id: \.self) { d in
-                        if let v = profile[d] {
-                            LabeledContent(d.title, value: v.formatted)
-                        }
-                    }
-                    Button("Edit measurements") { editing = profile }
-                } else {
-                    Text("No body profile yet.")
-                        .foregroundStyle(.secondary)
-                }
-                NavigationLink("Size passport") { SizePassportView() }
-                NavigationLink("Shopping memory") { ShoppingMemoryView() }
-                NavigationLink("My 3D avatar") { AvatarEditorView() }
-                Button("Scan again") { showRescan = true }
-                NavigationLink("Measurement changes") { MeasurementTrackingView() }
-                // Testers' tools: never in a store build.
-                if TesterBuild.isActive {
-                    NavigationLink("Measurement validation") { ValidationView() }
-                    NavigationLink { TesterPanelView() } label: { Label("Test panel", systemImage: "testtube.2") }
-                }
-            } header: {
-                Text("Measurements")
-            } footer: {
-                if let date = profiles.of(container.activePersonID).first?.createdAt {
-                    Text("Last updated \(date.formatted(date: .abbreviated, time: .omitted))")
-                }
-            }
-            FitRecordSection()
-            if !brandSizes.isEmpty {
-                Section {
-                    ForEach(brandSizes) { record in
-                        LabeledContent(record.brand, value: "\(record.size) · \(record.feel.title)")
-                    }
-                } header: {
-                    Text("Your sizes by brand")
-                } footer: {
-                    Text("From the purchases you told WearIQ about; advice for these brands is adjusted.")
-                }
-            }
             HealthWeightSection()
             CloudBackupSection()
             Section("Sounds and reminders") {
@@ -134,26 +81,22 @@ struct ProfileView: View {
             Section {
                 NavigationLink("Acknowledgements") { AcknowledgementsView() }
             }
+            // Testers' tools: never in a store build.
+            if TesterBuild.isActive {
+                Section {
+                    NavigationLink("Measurement validation") { ValidationView() }
+                    NavigationLink { TesterPanelView() } label: { Label("Test panel", systemImage: "testtube.2") }
+                }
+            }
             Section {
                 Button("Delete all my data", role: .destructive) { confirmDelete = true }
             } footer: {
                 Text("Removes your measurements, checks, wardrobe, style and the people you shop for from this device, from iCloud and from the Safari extension.")
             }
         }
-        .navigationTitle("Profile")
-        #if DEBUG
-        .navigationDestination(isPresented: .constant(DemoMode.opensPassport)) { SizePassportView() }
-        // Its rows link on, which a constantly presented destination doesn't survive.
-        .fullScreenCover(isPresented: .constant(DemoMode.opensMemory)) { NavigationStack { ShoppingMemoryView() } }
-        .fullScreenCover(isPresented: .constant(DemoMode.opensBody)) { NavigationStack { AvatarEditorView() } }
-        #endif
-        .navigationDestination(item: $editing) { profile in
-            MeasurementReviewView(profile: profile, personID: container.activePersonID) { editing = nil }
-        }
+        .themedList()
+        .navigationTitle("Settings")
         .sheet(isPresented: $showPaywall) { PaywallView() }
-        .fullScreenCover(isPresented: $showRescan) {
-            ProfileSetupFlow(personID: container.activePersonID) { showRescan = false }
-        }
         .confirmationDialog("Delete all your data?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
                 do { try container.deleteAllPersonalData() } catch { deleteError = error.localizedDescription }
@@ -183,7 +126,7 @@ struct ProfileView: View {
 }
 
 #Preview {
-    NavigationStack { ProfileView() }
+    NavigationStack { SettingsView() }
         .environment(AppContainer.preview())
 }
 
@@ -214,6 +157,7 @@ struct AcknowledgementsView: View {
                 Text("Voice")
             }
         }
+        .themedList()
         .navigationTitle("Acknowledgements")
     }
 }

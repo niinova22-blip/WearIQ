@@ -108,6 +108,7 @@ struct FitResultView: View {
             }
             .padding(Theme.Spacing.m)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(Theme.screenBackground)
         .floatingTabBar()
         .onAppear {

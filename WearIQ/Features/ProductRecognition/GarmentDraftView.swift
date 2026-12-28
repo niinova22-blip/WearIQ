@@ -327,7 +327,7 @@ struct GarmentDraftView: View {
                                          personID: saved.personID)
                 }
             case let .insufficientData(analysis):
-                // The history keeps it too: a tape measurement on the result updates it.
+                // The history keeps it too; the person lets the result say whom it was for.
                 result = ResultRoute(analysis: analysis, saved: false, productKey: draft.productKey,
                                      personID: container.activePersonID)
             case .needsBodyProfile:

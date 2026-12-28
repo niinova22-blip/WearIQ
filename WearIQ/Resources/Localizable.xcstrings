@@ -1,6 +1,8 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "All measurements": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Tüm ölçüler"}}}},
+    "Settings": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Ayarlar"}}}},
     "Recommended size": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Önerilen beden"}}}},
     "Nearest size": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "En yakın beden"}}}},
     "Details": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Ayrıntılar"}}}},

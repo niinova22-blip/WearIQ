@@ -24,6 +24,7 @@ struct ScanHistoryView: View {
                 try? modelContext.save()
             }
         }
+        .themedList()
         .overlay {
             if analyses.isEmpty {
                 ContentUnavailableView("No analyses yet", systemImage: "clock",

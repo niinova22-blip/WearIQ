@@ -54,7 +54,7 @@ struct MainTabView: View {
                 .toolbar(.hidden, for: .tabBar)
                 .id(resets[.wardrobe, default: 0])
                 .tag(AppTab.wardrobe)
-            NavigationStack { ProfileView().floatingTabBar() }
+            NavigationStack { MeView().floatingTabBar() }
                 .toolbar(.hidden, for: .tabBar)
                 .id(resets[.me, default: 0])
                 .tag(AppTab.me)

@@ -75,6 +75,7 @@ struct SizePassportView: View {
                                        description: Text("Scan or enter your measurements to get your size passport."))
             }
         }
+        .themedList()
         .navigationTitle("Size passport")
     }
 

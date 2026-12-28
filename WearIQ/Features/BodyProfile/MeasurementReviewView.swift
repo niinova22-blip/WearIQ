@@ -110,6 +110,7 @@ struct MeasurementReviewView: View {
                 }
             }
         }
+        .themedList()
         .navigationTitle("Your measurements")
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: Theme.Spacing.s) {
