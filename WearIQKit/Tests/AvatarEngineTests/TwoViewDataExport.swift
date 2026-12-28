@@ -4,14 +4,13 @@ import Testing
 @testable import BodyMeasurementEngine
 import WearIQCore
 
-/// Writes the two-photo data set the two-view girth model is trained on: the subjects of
-/// `ScanDataExport`, each photographed in a burst from the front and one from the side (`ScanSimulator.views`),
-/// with the features the phone can compute and the mesh's tape girths.
+/// Writes the data set the two-view girth model is trained on: the subjects of
+/// `ScanDataExport`, each scanned in two poses (`ScanSimulator.twoPose`), with the features
+/// the phone computes from those masks (`TwoPoseScan`) and the mesh's tape girths.
 ///
 /// Split by subject as in `ScanDataExport`, and with its environment variables
 /// (`SCAN_DOMAIN`, `SCAN_SOURCE`, `SCAN_BODIES`, `SCAN_MASK`, `SCAN_SEED`, ...), so the turn
 /// and the photos see the same people. `TWOVIEW_BURST` pictures per pose (default 10);
-/// `TWOVIEW_PASSING=1` adds the pictures taken while turning from the one to the other,
 /// `TWOVIEW_AIM=2` points the phone that many degrees (SD) off.
 ///
 /// `TWOVIEW_DATA=path.csv swift test --scratch-path .build-opt -Xswiftc -O --filter TwoViewDataExport.export`
@@ -34,9 +33,8 @@ import WearIQCore
         let domain = ScanSimulator.Domain(rawValue: env["SCAN_DOMAIN"] ?? "normal") ?? .normal
         let noise = ScanSimulator.MaskNoise(rawValue: env["SCAN_MASK"] ?? "independent") ?? .independent
         let burst = env["TWOVIEW_BURST"].flatMap(Int.init) ?? 10
-        let passing = env["TWOVIEW_PASSING"] == "1"
         let aim = env["TWOVIEW_AIM"].flatMap(Double.init) ?? 0
-        let count = passing ? TwoViewGirthModel.passingFeatureCount : TwoViewGirthModel.featureCount
+        let count = TwoViewGirthModel.passingFeatureCount
         let chosen = Array(ScanDataExport.subjects(env: env).prefix(limit))
         let out = ScanDataExport.Rows()
         DispatchQueue.concurrentPerform(iterations: chosen.count) { n in
@@ -56,9 +54,11 @@ import WearIQCore
                 let sim = ScanSimulator(model: model, vertices: v)
                 var rng = ScanDataExport.rng(id, shape: shape, env: env)
                 for rep in 0..<(split == "test" ? 1 : repeats) {
-                    let capture = sim.views(heightCm: truth[0], rng: &rng, domain: domain, burst: burst, noise: noise,
-                                            passing: passing, aim: aim, crooked: ScanDataExport.crooked(env))
-                    let features = TwoViewGirthModel.features(capture, heightCm: truth[0], weightKg: d("weightkg") / 10, sex: sex)
+                    let scan = sim.twoPose(rng: &rng, domain: domain, burst: burst, noise: noise, aim: aim,
+                                           crooked: ScanDataExport.crooked(env))
+                    let features = scan.capture(heightCm: truth[0]).map {
+                        TwoViewGirthModel.features($0, heightCm: truth[0], weightKg: d("weightkg") / 10, sex: sex)
+                    } ?? [:]
                     var cells = ["\(id)", sex.rawValue, split, "\(shape * repeats + rep)", f(truth[0]), f(d("weightkg") / 10), f(d("age")),
                                  f(truth[1]), f(truth[2]), f(truth[3])]
                     // A level missed in either photo leaves its columns empty.
@@ -82,7 +82,7 @@ import WearIQCore
         let sim = ScanSimulator(model: model, vertices: v)
         var rng = ScanSimulator.RNG(state: 7)
         for _ in 0..<10 {
-            let c = sim.views(heightCm: 175, rng: &rng, domain: .normal)
+            let c = try #require(sim.twoPose(rng: &rng, domain: .normal).capture(heightCm: 175))
             #expect(c.front.count == 10 && c.side.count == 10)
             let front = try #require(StillFrame.median(c.front)), side = try #require(StillFrame.median(c.side))
             // Down to the seat: below the crotch the front picture's run is one leg.

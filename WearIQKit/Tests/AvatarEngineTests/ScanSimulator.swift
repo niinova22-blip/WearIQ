@@ -102,17 +102,17 @@ struct ScanSimulator {
         drawn = tris
     }
 
-    /// Where the app would put the levels, as fractions of stature above the floor:
-    /// JointHeights' population ratios stretched between this body's shoulder and hip
-    /// joints, each read with Vision's error (about 0.6% of stature).
-    func levelRatios(rng: inout RNG) -> [BodyLevel: Double] {
+    /// This body's shoulder and hip joints, as fractions of stature above the floor, each
+    /// read with Vision's error (about 0.6% of stature). The app puts the levels between
+    /// them (`JointHeights.levelRatios`).
+    func jointHeights(rng: inout RNG) -> (shoulder: Double, hip: Double) {
         let h = statureM
         let acromion = (vertices[model.points.acromion[0]].y + vertices[model.points.acromion[1]].y) / 2
         // The shoulder joint's centre is about 2% of stature below the acromion; the hip
         // joint about 5% above the crotch (ANSUR II: 0.820 → 0.80, 0.47 → 0.52).
         let shoulder = Double((acromion - 0.02 * h) / h) + 0.006 * rng.gaussian()
         let hip = Double((vertices[model.points.crotch].y + 0.05 * h) / h) + 0.006 * rng.gaussian()
-        return JointHeights.levelRatios.mapValues { level in hip + (level - 0.52) / (0.80 - 0.52) * (shoulder - hip) }
+        return (shoulder, hip)
     }
 
     /// One draw of a domain's recording conditions: the camera, the mask and the person.
@@ -120,6 +120,8 @@ struct ScanSimulator {
         var shifted: Bool
         var roll: Float, lean: Float
         var lopsided: Double
+        /// The joints as read, and the levels they give.
+        var shoulder: Double, hip: Double
         var ratios: [BodyLevel: Double]
         var hair: Float, distance: Float, camHeight: Float, vfov: Float
         var maskHeight: Float, maskWidth: Float
@@ -132,8 +134,7 @@ struct ScanSimulator {
     }
 
     /// - Parameter crooked: how far (SD, degrees) the user leans and the phone is rolled in
-    ///   the domains that have neither: a way to train for what `.unseen` tests with. (`views`
-    ///   levels its pictures, so there it is the lean alone.)
+    ///   the domains that have neither: a way to train for what `.unseen` tests with.
     func conditions(rng: inout RNG, domain: Domain, off: Set<String> = [], crooked: Double = 0) -> Conditions {
         let shifted: Bool = switch domain {
         case .normal: false
@@ -149,7 +150,8 @@ struct ScanSimulator {
         let held = tilt(2, 5), lean = tilt(1, 4)
         let roll = off.contains("roll") ? 0 : held
         let lopsided = unseen ? rng.range(0.5, 2.5) * (rng.uniform() < 0.5 ? -1 : 1) : 0
-        var ratios = levelRatios(rng: &rng)
+        let (shoulder, hip) = jointHeights(rng: &rng)
+        var ratios = JointHeights.levelRatios(shoulder: shoulder, hip: hip)
         if off.contains("levels") {
             let h = statureM
             ratios = [.chest: Double(vertices[model.points.nipple].y / h), .waist: Double(vertices[model.points.navel].y / h),
@@ -164,7 +166,8 @@ struct ScanSimulator {
         let focal = maskHeight / 2 / tan(vfov / 2)
         let pitch = atan2(statureM / 2 - camHeight, distance)
         let dilation = off.contains("mask") ? 0 : shifted ? rng.range(-0.5, 3) : 0.5 + 0.8 * rng.gaussian()
-        return Conditions(shifted: shifted, roll: roll, lean: lean, lopsided: lopsided, ratios: ratios, hair: hair,
+        return Conditions(shifted: shifted, roll: roll, lean: lean, lopsided: lopsided, shoulder: shoulder, hip: hip,
+                          ratios: ratios, hair: hair,
                           distance: distance, camHeight: camHeight, vfov: vfov, maskHeight: maskHeight,
                           maskWidth: maskWidth, edgeNoise: edgeNoise, focal: focal, pitch: pitch, dilation: dilation)
     }
@@ -175,11 +178,12 @@ struct ScanSimulator {
         return (torsoZ.min()! + torsoZ.max()!) / 2
     }
 
-    /// Every vertex in the mask's pixels: the body turned by `theta` about its torso centre
+    /// Every vertex (or other points of the body) in the mask's pixels: the body turned by `theta` about its torso centre
     /// (`zc`), leaning, swayed, seen by a pitched and maybe rolled camera.
     func project(theta: Float, lean: Float, roll: Float, swayX: Float, swayZ: Float, camHeight: Float,
                  distance: Float, pitch: Float, focal: Float, maskWidth: Float, maskHeight: Float,
-                 zc: Float) -> [SIMD2<Float>] {
+                 zc: Float, points: [Vec3]? = nil) -> [SIMD2<Float>] {
+        let vertices = points ?? vertices
         let ct = cos(theta), st = sin(theta)
         let cp = cos(pitch), sp = sin(pitch)
         let cl = cos(lean), sl = sin(lean), cr = cos(roll), sr = sin(roll)

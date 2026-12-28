@@ -87,16 +87,27 @@ import Foundation
     }
 
     /// A steady turn's angles from the shoulders' span, blind near the side as the skeleton is.
-    @Test func anglesWhileTurning() {
+    @Test func anglesWhileTurning() throws {
         let truth = (0..<20).map { 90 * Double($0) / 19 }
-        let got = TwoViewGirthModel.angles(truth.map { max(0.27, cos($0 * .pi / 180)) })
+        let spans: [Double?] = truth.map { max(0.27, cos($0 * .pi / 180)) }
+        let seconds = truth.indices.map { 7 + 0.1 * Double($0) }
+        let got = try #require(TwoViewGirthModel.angles(spans, seconds: seconds))
         #expect(zip(truth, got).allSatisfy { abs($0 - $1) < 3 })
+        // A shoulder missed now and then, or a picture dropped, doesn't move the others.
+        var some = spans
+        for i in [0, 6, 11, 18, 19] { some[i] = nil }
+        #expect(zip(truth, try #require(TwoViewGirthModel.angles(some, seconds: seconds))).allSatisfy { abs($0 - $1) < 3 })
+        let kept = truth.indices.filter { $0 != 5 && $0 != 9 }
+        let fewer = try #require(TwoViewGirthModel.angles(kept.map { spans[$0] }, seconds: kept.map { seconds[$0] }))
+        #expect(zip(kept, fewer).allSatisfy { abs(truth[$0] - $1) < 3 })
+        #expect(TwoViewGirthModel.angles(spans.map { _ in nil }, seconds: seconds) == nil)
+        #expect(TwoViewGirthModel.angles(spans, seconds: spans.map { _ in 1 }) == nil)
     }
 
     /// A round body is as wide from everywhere: every width taken in passing is its own.
     @Test func passingAddsItsWidths() throws {
         var c = plain
-        c.passing = (0..<20).map { PassingFrame(frame: Self.board { _ in 25 }, spanRatio: cos(Double($0) / 19 * .pi / 2)) }
+        c.passing = (0..<20).map { PassingFrame(frame: Self.board { _ in 25 }, spanRatio: cos(Double($0) / 19 * .pi / 2), seconds: 0.1 * Double($0)) }
         let f = try #require(TwoViewGirthModel.features(c, heightCm: Self.height, weightKg: 70, sex: .male)[.chest])
         #expect(f.count == TwoViewGirthModel.passingFeatureCount)
         #expect(f[TwoViewGirthModel.featureCount...].allSatisfy { abs(exp($0) - 25) < 0.01 })

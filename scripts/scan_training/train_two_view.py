@@ -9,7 +9,12 @@ test-split subjects present in both test files, per level (a level a capture mis
 empty cells, and that subject is left out of that level for both engines).
 
 Gate: for each level, two-view MAE - engine C MAE <= 0.3 cm on the `normal` and
-`unseen` sets. Other sets are reported only. No weights are exported.
+`unseen` sets. Other sets are reported only.
+
+`--export` writes the two-view networks where the app reads them
+(WearIQKit/Sources/BodyMeasurementEngine/Resources/TwoViewGirths.bin; the format is at
+`TwoViewGirthModel.models`). Train those on imperfect aim and leaning people:
+docs/SCAN_TRAINING.md section 12.
 
 Usage: python scripts/scan_training/train_two_view.py --train two.csv [...]
            --turn-train turn.csv [...] --test normal=two.csv:turn.csv [...]
@@ -23,16 +28,18 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 import argparse
 import csv
 import math
+import struct
 import sys
 from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 
-from train import LEVELS, Ridge, stats
+from train import LEVELS, ROOT, Ridge, stats
 
 LIMIT_CM = 0.3
 GATE_SETS = ("normal", "unseen")
 NETWORKS = 4
+RESOURCE = ROOT / "WearIQKit/Sources/BodyMeasurementEngine/Resources/TwoViewGirths.bin"
 
 
 def gate(diffs):
@@ -138,13 +145,35 @@ def train(table, k):
     return kind, model, mae(model), int(tr.sum()), int(va.sum())
 
 
+def export(table, models):
+    """The chosen networks per level, with the spread the app states: twice the validation
+    RMSE, for the gap between simulated and real people."""
+    n, hidden = table.X[0].shape[1], models[0][1].models[0].hidden
+    out = [b"TWOV", struct.pack("<5I", 1, n, hidden, NETWORKS, len(LEVELS))]
+    for k, (kind, model, *_) in enumerate(models):
+        assert kind == "nets", f"{LEVELS[k]}: only networks can be exported"
+        ok = table.usable(k)
+        X, va = table.X[k][ok & (table.split == "train")], ok & (table.split == "val")
+        rmse = stats(np.exp(model.predict(table.X[k][va])) - table.y[va, k])["rmse"]
+        first = model.models[0]
+        parts = [[2 * rmse, first.ym, first.ys], first.mu, first.sd, X.min(0), X.max(0)]
+        for net in model.models:
+            parts += [net.p[0].T, net.p[1], net.p[2], net.p[3]]
+        out += [np.asarray(a, dtype="<f4").tobytes() for a in parts]
+        print(f"{LEVELS[k]}: validation RMSE {rmse:.2f}, stated {2 * rmse:.2f}")
+    RESOURCE.parent.mkdir(exist_ok=True)
+    RESOURCE.write_bytes(b"".join(out))
+    print("wrote", RESOURCE)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--train", nargs="+", required=True)
     ap.add_argument("--turn-train", nargs="+", required=True)
     ap.add_argument("--test", nargs="+", required=True, metavar="name=two.csv:turn.csv")
     ap.add_argument("--features", type=int, help="only the first so many two-view features: "
-                    "103 leaves out the pictures taken while turning (TWOVIEW_PASSING)")
+                    "103 leaves out the pictures taken while turning")
+    ap.add_argument("--export", action="store_true", help="write the two-view networks into the app")
     a = ap.parse_args()
 
     two, turn = Table(a.train, features=a.features), Table(a.turn_train)
@@ -163,9 +192,10 @@ def main():
     if missing:
         sys.exit(f"error: the gate needs test sets {missing}")
 
-    diffs = {name: {} for name in tests}
+    diffs, exported = {name: {} for name in tests}, []
     for k, level in enumerate(LEVELS):
         models = [train(t, k) for t in (two, turn)]
+        exported.append(models[0])
         for label, (kind, _, val, ntr, nva) in zip(("two-view", "engine C"), models):
             print(f"{level:5s} {label:8s} {kind:5s} train {ntr} val {nva} val MAE {val:.3f}", flush=True)
         for name, pair in tests.items():
@@ -186,6 +216,10 @@ def main():
                   f"  | C MAE {ec['mae']:.2f} bias {ec['bias']:+.2f} p95 {ec['p95']:.2f}"
                   f"  | diff {diffs[name][level]:+.3f} (SE {se:.3f})", flush=True)
     print("GATE: PASS" if gate(diffs) else "GATE: FAIL")
+    if a.export:
+        if a.features:
+            sys.exit("error: the app's model takes every feature")
+        export(two, exported)
 
 
 def split_pair(paths):

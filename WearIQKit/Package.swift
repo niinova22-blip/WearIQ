@@ -21,7 +21,8 @@ let package = Package(
     targets: [
         .target(name: "WearIQCore"),
         .target(name: "FitEngine", dependencies: ["WearIQCore"]),
-        .target(name: "BodyMeasurementEngine", dependencies: ["WearIQCore"]),
+        // Its two-pose model's weights: scripts/scan_training/train_two_view.py.
+        .target(name: "BodyMeasurementEngine", dependencies: ["WearIQCore"], resources: [.copy("Resources/TwoViewGirths.bin")]),
         // Apple Vision glue; compiles to nothing on platforms without Vision.
         .target(name: "BodyScanVision", dependencies: ["BodyMeasurementEngine"]),
         .target(name: "ProductMeasurementParser", dependencies: ["WearIQCore"]),

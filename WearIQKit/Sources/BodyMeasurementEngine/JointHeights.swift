@@ -24,6 +24,12 @@ public enum JointHeights {
     /// buttocks' fullest point 0.507.
     public static let levelRatios: [BodyLevel: Double] = [.chest: 0.728, .waist: 0.601, .hip: 0.507]
 
+    /// The levels between a person's own joints: the population's heights stretched between
+    /// their shoulder and hip joints (all fractions of stature above the floor).
+    public static func levelRatios(shoulder: Double, hip: Double) -> [BodyLevel: Double] {
+        levelRatios.mapValues { level in hip + (level - 0.52) / (0.80 - 0.52) * (shoulder - hip) }
+    }
+
     public struct Fit: Sendable, Equatable {
         /// Image row of the floor (y grows downwards).
         public var floorY: Double

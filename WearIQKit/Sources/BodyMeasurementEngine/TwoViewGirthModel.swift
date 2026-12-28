@@ -20,18 +20,21 @@ public struct StillFrame: Sendable {
     /// A burst of the same pose as one picture: on each row the median width about the
     /// median middle, so a frame whose mask spilled over is outvoted.
     public static func median(_ burst: [StillFrame]) -> StillFrame? {
-        func mid(_ x: [Double]) -> Double {
-            let s = x.sorted(), n = s.count
-            return n % 2 == 1 ? s[n / 2] : (s[n / 2 - 1] + s[n / 2]) / 2
-        }
         guard let first = burst.first, burst.allSatisfy({ $0.edges.count == first.edges.count }) else { return nil }
         let edges = first.edges.indices.map { row -> (left: Double, right: Double)? in
             let seen = burst.compactMap { $0.edges[row] }
             guard !seen.isEmpty, seen.count * 2 >= burst.count else { return nil }
-            let centre = mid(seen.map { ($0.left + $0.right) / 2 }), half = mid(seen.map { $0.right - $0.left }) / 2
+            let centre = middle(seen.map { ($0.left + $0.right) / 2 }), half = middle(seen.map { $0.right - $0.left }) / 2
             return (centre - half, centre + half)
         }
-        return StillFrame(edges: edges, top: mid(burst.map(\.top)), floor: mid(burst.map(\.floor)))
+        return StillFrame(edges: edges, top: middle(burst.map(\.top)), floor: middle(burst.map(\.floor)))
+    }
+
+    /// The median; 0 of nothing.
+    static func middle(_ x: [Double]) -> Double {
+        let s = x.sorted(), n = s.count
+        guard n > 0 else { return 0 }
+        return n % 2 == 1 ? s[n / 2] : (s[n / 2 - 1] + s[n / 2]) / 2
     }
 }
 
@@ -39,11 +42,15 @@ public struct StillFrame: Sendable {
 public struct PassingFrame: Sendable {
     public var frame: StillFrame
     /// The shoulders' span in the picture over their span from the front: about |cos θ|.
-    public var spanRatio: Double
+    /// Nil when a shoulder wasn't found.
+    public var spanRatio: Double?
+    /// When it was taken, from any fixed start.
+    public var seconds: Double
 
-    public init(frame: StillFrame, spanRatio: Double) {
+    public init(frame: StillFrame, spanRatio: Double?, seconds: Double) {
         self.frame = frame
         self.spanRatio = spanRatio
+        self.seconds = seconds
     }
 }
 
@@ -51,8 +58,8 @@ public struct PassingFrame: Sendable {
 public struct TwoViewCapture: Sendable {
     public var front: [StillFrame]
     public var side: [StillFrame]
-    /// Pictures at even intervals while the user turned from the one to the other, in order;
-    /// empty when the camera only took the two poses.
+    /// Pictures while the user turned from the one to the other, in order; empty when the
+    /// camera only took the two poses.
     public var passing: [PassingFrame]
     /// In the side pictures, whether the person faces the picture's right edge.
     public var sideFacesRight: Bool
@@ -75,8 +82,8 @@ public struct TwoViewCapture: Sendable {
     }
 }
 
-/// Chest, waist and hip girths from a front and a side burst. Under test on synthetic
-/// data against the filmed turn (`LearnedGirthModel`).
+/// Chest, waist and hip girths from a front and a side burst. The app measures through
+/// `TwoPoseScan`, which makes a `TwoViewCapture` out of masks and joints.
 ///
 /// The model sees the torso's whole outline, not only the rows round a level: where the
 /// waist or the nipples are is read off the shape. The camera's distance and height
@@ -142,11 +149,18 @@ public enum TwoViewGirthModel {
 
     /// The angle (degrees) of each picture taken in passing: a steady turn fitted to where
     /// the shoulders' span tells the angle best (not near the front, where it hardly
-    /// changes, nor near the side, where the skeleton is unreliable).
-    static func angles(_ spans: [Double]) -> [Double] {
-        let n = spans.count
-        let steady = medianOfThree(spans)
-        let t = (0..<n).map { Double($0) / Double(n) }
+    /// changes, nor near the side, where the skeleton is unreliable). Nil with fewer than
+    /// three such pictures.
+    static func angles(_ spans: [Double?], seconds: [Double]) -> [Double]? {
+        guard let first = seconds.first, let last = seconds.last, last > first else { return nil }
+        let end = Double(seconds.count - 1) / Double(seconds.count)
+        let times = seconds.map { ($0 - first) / (last - first) * end }
+        var t: [Double] = [], seen: [Double] = []
+        for (time, span) in zip(times, spans) {
+            if let span { t.append(time); seen.append(span) }
+        }
+        let steady = medianOfThree(seen), n = steady.count
+        guard steady.filter({ $0 > 0.35 && $0 < 0.94 }).count >= 3 else { return nil }
         let a = steady.map { acos(max(-1, min(1, $0))) * 180 / .pi }
         let w = steady.map { $0 > 0.35 && $0 < 0.94 ? 1.001 : 0.001 }
         let sum = w.reduce(0, +)
@@ -154,7 +168,7 @@ public enum TwoViewGirthModel {
         var across = 0.0, along = 0.0
         for i in 0..<n { across += w[i] * (t[i] - tm) * (a[i] - am); along += w[i] * (t[i] - tm) * (t[i] - tm) }
         let slope = max(60, min(180, across / along))
-        return t.map { max(0, min(90, am + slope * ($0 - tm))) }
+        return times.map { max(0, min(90, am + slope * ($0 - tm))) }
     }
 
     /// Each value the median of itself and its neighbours (at the ends, the mean of two).
@@ -169,14 +183,13 @@ public enum TwoViewGirthModel {
     /// the grid run through angle by angle, and the mean of 0° to 90° on every row (π × it
     /// is the girth of a far, convex, left-right symmetric body). Nil with too few pictures.
     static func passing(_ c: TwoViewCapture, heightCm: Double) -> [Double]? {
-        var widths: [[Double]] = [], spans: [Double] = []
+        var widths: [[Double]] = [], spans: [Double?] = [], seconds: [Double] = []
         for p in c.passing {
             guard let camera = Camera(p.frame, pitchDegrees: c.pitchDegrees, verticalFOVDegrees: c.verticalFOVDegrees, heightCm: heightCm),
                   let o = outline(p.frame, camera: camera, heightCm: heightCm) else { continue }
-            widths.append(o.map { max($0.right - $0.left, 5) }); spans.append(p.spanRatio)
+            widths.append(o.map { max($0.right - $0.left, 5) }); spans.append(p.spanRatio); seconds.append(p.seconds)
         }
-        guard widths.count >= 10 else { return nil }
-        let angles = angles(spans)
+        guard widths.count >= 10, let angles = angles(spans, seconds: seconds) else { return nil }
         let rows = grid.indices.map { g in medianOfThree(widths.map { $0[g] }) }
         let at = (0..<7).map { k -> [Double] in
             let w = angles.map { exp(-0.5 * pow(($0 - 15 * Double(k)) / 8, 2)) + 1e-9 }, sum = w.reduce(0, +)

@@ -51,6 +51,23 @@ public struct BinaryMask: Sendable {
         return resampled(width: targetWidth, height: height)
     }
 
+    /// The first and last person pixel of every row that has any, top to bottom.
+    func rowEnds() -> [(y: Int, first: Int, last: Int)] {
+        var out: [(y: Int, first: Int, last: Int)] = []
+        bits.withUnsafeBufferPointer { bits in
+            for y in 0..<height {
+                let start = y * width, end = start + width
+                var a = start
+                while a < end, !bits[a] { a += 1 }
+                guard a < end else { continue }
+                var b = end - 1
+                while !bits[b] { b -= 1 }
+                out.append((y: y, first: a - start, last: b - start))
+            }
+        }
+        return out
+    }
+
     /// Contiguous person runs in a row as half-open x ranges.
     func runs(inRow y: Int) -> [Range<Int>] {
         guard y >= 0, y < height else { return [] }
