@@ -80,7 +80,7 @@ struct GarmentDraftView: View {
         .alert("Body profile needed", isPresented: $showNeedsProfile) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Scan your body or enter your measurements in the Profile tab first.")
+            Text("Scan your body or enter your measurements in the Me tab first.")
         }
         .alert("Something went wrong", isPresented: .constant(errorMessage != nil)) {
             Button("OK") { errorMessage = nil }

@@ -14,46 +14,60 @@ struct RootView: View {
 }
 
 enum AppTab: Hashable {
-    case home, scan, wardrobe, style, profile
+    case check, wardrobe, me
+}
+
+extension EnvironmentValues {
+    private struct AppTabKey: EnvironmentKey {
+        static var defaultValue: Binding<AppTab>? { nil }
+    }
+
+    /// The tab selection, for the floating tab bar; nil outside the tabs (sheets).
+    var appTab: Binding<AppTab>? {
+        get { self[AppTabKey.self] }
+        set { self[AppTabKey.self] = newValue }
+    }
 }
 
 struct MainTabView: View {
-    @State private var selection: AppTab = .home
+    @State private var selection: AppTab = .check
+    /// Bumped to rebuild a tab's stack, which returns it to its root.
+    @State private var resets: [AppTab: Int] = [:]
     @Environment(AppContainer.self) private var container
     @Query private var purchases: [PurchaseRecord]
     @Query(sort: \SavedAnalysis.createdAt, order: .reverse) private var analyses: [SavedAnalysis]
 
+    /// What the tab bar writes: choosing the current tab again pops it to its root.
+    private var tab: Binding<AppTab> {
+        Binding(get: { selection }, set: { new in
+            if new == selection { resets[new, default: 0] += 1 } else { selection = new }
+        })
+    }
+
     var body: some View {
         TabView(selection: $selection) {
-            NavigationStack {
-                HomeView(selectTab: { selection = $0 })
-                #if DEBUG
-                    .navigationDestination(isPresented: .constant(DemoMode.opensResult)) { DemoResultView() }
-                    // Its rows link on, which a constantly presented destination doesn't survive.
-                    .fullScreenCover(isPresented: .constant(DemoMode.opensHistory)) { NavigationStack { ScanHistoryView() } }
-                    .fullScreenCover(isPresented: .constant(DemoMode.opensAvatar)) { DemoAvatarView() }
-                    .sheet(isPresented: .constant(DemoMode.opensPaywall)) { PaywallView(reason: "Style is part of Premium.") }
-                #endif
-            }
-                .tabItem { Label("Home", systemImage: "house") }
-                .tag(AppTab.home)
             NavigationStack { ScanEntryView() }
-                .tabItem { Label("Scan", systemImage: "viewfinder") }
-                .tag(AppTab.scan)
-            NavigationStack { WardrobeView() }
-                .tabItem { Label("Wardrobe", systemImage: "tshirt") }
+                .toolbar(.hidden, for: .tabBar)
+                .id(resets[.check, default: 0])
+                .tag(AppTab.check)
+            NavigationStack { ClosetView() }
+                .toolbar(.hidden, for: .tabBar)
+                .id(resets[.wardrobe, default: 0])
                 .tag(AppTab.wardrobe)
-            NavigationStack { StyleAssistantView() }
-                .tabItem { Label("Style", systemImage: "sparkles") }
-                .tag(AppTab.style)
-            NavigationStack { ProfileView() }
-                .tabItem { Label("Profile", systemImage: "person.crop.circle") }
-                .tag(AppTab.profile)
+            NavigationStack { ProfileView().floatingTabBar() }
+                .toolbar(.hidden, for: .tabBar)
+                .id(resets[.me, default: 0])
+                .tag(AppTab.me)
         }
+        // Above the sheets below, so that what they show has no tab bar.
+        .environment(\.appTab, tab)
         .sensoryFeedback(.selection, trigger: selection)
-        // A link shared from a store app opens on the scan tab.
+        // A link shared from a store app opens on the check tab, at its root; the screen
+        // picks the link up as it appears.
         .onChange(of: container.pendingProductLink) { _, link in
-            if link != nil { selection = .scan }
+            guard link != nil else { return }
+            selection = .check
+            resets[.check, default: 0] += 1
         }
         // A purchase reminder tapped: ask how it fit.
         .sheet(item: Binding(get: { purchases.first { $0.token != nil && $0.token == container.pendingPurchaseToken } },
@@ -70,37 +84,6 @@ struct MainTabView: View {
         #endif
     }
 }
-
-#if DEBUG
-/// Opens the newest saved analysis, for the screenshot of a fit result.
-private struct DemoResultView: View {
-    @Query(sort: \SavedAnalysis.createdAt, order: .reverse) private var analyses: [SavedAnalysis]
-
-    var body: some View {
-        if let saved = analyses.first { FitResultView(saved: saved) }
-    }
-}
-
-/// An outfit on the avatar: the jeans with the tee, as the store images show it.
-private struct DemoAvatarView: View {
-    @Query(sort: \SavedAnalysis.createdAt, order: .reverse) private var analyses: [SavedAnalysis]
-
-    var body: some View {
-        if let main = analyses.first(where: { $0.productKey == "demo-jeans" }) ?? analyses.first,
-           let spec = main.spec, let analysis = main.analysis, let size = analysis.recommendedSize?.label {
-            AvatarFitView(analysis: analysis, spec: spec, sizeLabel: size, material: main.material,
-                          productName: main.productName, imageURL: main.imageURL, startingCompanion: tee)
-        }
-    }
-
-    private var tee: AvatarFitView.Companion? {
-        guard let t = analyses.first(where: { $0.productKey == "demo-tee" }), let spec = t.spec, let analysis = t.analysis,
-              let size = analysis.recommendedSize?.label else { return nil }
-        return AvatarFitView.Companion(key: t.productKey, name: t.productName ?? "", spec: spec, analysis: analysis,
-                                       material: t.material, size: size)
-    }
-}
-#endif
 
 #Preview {
     MainTabView().environment(AppContainer.preview())

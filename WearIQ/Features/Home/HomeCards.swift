@@ -3,7 +3,7 @@ import SwiftData
 import SwiftUI
 import WearIQCore
 
-/// "Shopping for Ayşe": on the home screen while someone else's measurements are in use.
+/// "Shopping for Ayşe": on the check screen while someone else's measurements are in use.
 struct ActivePersonBanner: View {
     @Environment(AppContainer.self) private var container
 

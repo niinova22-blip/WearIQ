@@ -55,7 +55,6 @@ struct WardrobeView: View {
                 list
             }
         }
-        .navigationTitle("Wardrobe")
         .toolbar {
             if container.isPremium {
                 ToolbarItem(placement: .primaryAction) {
@@ -107,6 +106,8 @@ struct WardrobeView: View {
                 Text("\(filtered.count) items · swipe right on an item when you wear it")
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(Theme.screenBackground)
         .searchable(text: $search, prompt: Text("Search your clothes"))
     }
 }

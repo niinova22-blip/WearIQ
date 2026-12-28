@@ -38,6 +38,11 @@ final class UserJourneyUITests: XCTestCase {
         return element
     }
 
+    /// A button of the floating tab bar.
+    private func tab(_ name: String) -> XCUIElement {
+        app.buttons["tab.\(name)"].firstMatch
+    }
+
     /// Back from a pushed screen (the navigation bar's first button).
     private func back() {
         app.navigationBars.buttons.element(boundBy: 0).tap()
@@ -53,12 +58,11 @@ final class UserJourneyUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Your measurements"].waitForExistence(timeout: 8))
         tap(app.buttons["Save measurements"], "Save measurements")
 
-        // Home.
-        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 15), "tabs missing after setup")
+        // Check.
+        XCTAssertTrue(tab("check").waitForExistence(timeout: 15), "tabs missing after setup")
         XCTAssertTrue(app.staticTexts["Will it fit you?"].waitForExistence(timeout: 5))
 
-        // Scan → Quick check: a T-shirt, size M on the tag.
-        tap(app.tabBars.buttons["Scan"], "Scan tab")
+        // Check → Quick check: a T-shirt, size M on the tag.
         tap(button(containing: "Quick check"), "Quick check")
         tap(button(containing: "T-shirt"), "T-shirt chip")
         tap(app.buttons["M"], "size M chip")
@@ -74,17 +78,17 @@ final class UserJourneyUITests: XCTestCase {
         tap(app.buttons["Done"], "avatar Done", timeout: 30)
         XCTAssertTrue(app.navigationBars["Fit analysis"].waitForExistence(timeout: 8))
 
-        // The check is in the history on Home.
-        tap(app.tabBars.buttons["Home"], "Home tab")
+        // Choosing the tab again returns to Check, where the history has the check.
+        tap(tab("check"), "Check tab")
         XCTAssertTrue(app.staticTexts["Recent analyses"].waitForExistence(timeout: 8), "the check isn't in the history")
 
-        // Wardrobe and Style open (Style shows the paywall on the free plan).
-        tap(app.tabBars.buttons["Wardrobe"], "Wardrobe tab")
-        tap(app.tabBars.buttons["Style"], "Style tab")
-        XCTAssertTrue(app.navigationBars["Style"].waitForExistence(timeout: 8))
+        // Wardrobe and its Style half open (Style shows what Premium opens on the free plan).
+        tap(tab("wardrobe"), "Wardrobe tab")
+        tap(app.segmentedControls.buttons["Style"], "Style segment")
+        XCTAssertTrue(app.staticTexts["Your personal stylist"].waitForExistence(timeout: 8))
 
-        // Profile: every row opens and comes back; every toggle and picker answers.
-        tap(app.tabBars.buttons["Profile"], "Profile tab")
+        // Me: every row opens and comes back; every toggle and picker answers.
+        tap(tab("me"), "Me tab")
         scrolledTo(app.buttons["Edit measurements"], "Edit measurements (the profile has no measurements)")
         for row in ["Size passport", "Shopping memory", "Measurement changes", "My 3D avatar"] {
             scrolledTo(app.buttons[row], row).tap()
@@ -93,7 +97,7 @@ final class UserJourneyUITests: XCTestCase {
             }
             XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 8))
             back()
-            XCTAssertTrue(app.tabBars.buttons["Profile"].waitForExistence(timeout: 8), "\(row) didn't come back")
+            XCTAssertTrue(tab("me").waitForExistence(timeout: 8), "\(row) didn't come back")
         }
 
         scrolledTo(app.switches["Interface sounds"], "Interface sounds").tap()

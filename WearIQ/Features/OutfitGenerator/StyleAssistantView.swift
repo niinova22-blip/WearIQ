@@ -28,13 +28,12 @@ struct StyleAssistantView: View {
     var body: some View {
         Group {
             if !container.isPremium {
-                // Free plan: the whole Style tab is Premium.
+                // Free plan: the whole of Style is Premium.
                 StyleLockedView()
             } else {
                 content
             }
         }
-        .navigationTitle("Style")
         .toolbar {
             if container.isPremium {
                 ToolbarItem(placement: .primaryAction) {
@@ -411,7 +410,7 @@ extension Outfit.Reason {
     }
 }
 
-/// The Style tab on the free plan: what Premium opens, and the way to it.
+/// Style on the free plan: what Premium opens, and the way to it.
 struct StyleLockedView: View {
     @State private var showPaywall = false
 

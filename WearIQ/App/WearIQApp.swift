@@ -10,6 +10,9 @@ struct WearIQApp: App {
 
     init() {
         NavigationHaptics.install()
+        // The app draws its own floating tab bar; this keeps the system's from coming back
+        // on pushed screens, which the per-stack hiding doesn't reach.
+        UITabBar.appearance().isHidden = true
         let container = AppContainer.live()
         _container = State(initialValue: container)
         ProductTracker.registerBackgroundTask(container: container.modelContainer)

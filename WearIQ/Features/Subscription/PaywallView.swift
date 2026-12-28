@@ -15,7 +15,7 @@ struct PaywallView: View {
     private let features: [(String, LocalizedStringKey)] = [
         ("infinity", "Unlimited garment checks"),
         ("nosign", "No ads"),
-        ("sparkles", "The Style tab: your colours, cuts and outfits"),
+        ("sparkles", "Style: your colours, cuts and outfits"),
         ("figure.stand", "Size advice for the way you like to wear clothes"),
         ("tshirt", "Digital wardrobe"),
         ("person.2", "Shop for your partner, kids or a gift"),

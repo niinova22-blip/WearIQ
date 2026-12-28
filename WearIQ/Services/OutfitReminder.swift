@@ -14,7 +14,7 @@ enum OutfitReminder {
         guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return false }
         let content = UNMutableNotificationContent()
         content.title = String(localized: "What to wear today?")
-        content.body = String(localized: "Your outfit of the day is ready in the Style tab.")
+        content.body = String(localized: "Your outfit of the day is ready in Wardrobe, under Style.")
         content.sound = .default
         let trigger = UNCalendarNotificationTrigger(dateMatching: DateComponents(hour: 8, minute: 0), repeats: true)
         try? await center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: trigger))

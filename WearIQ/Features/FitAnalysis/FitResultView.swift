@@ -104,6 +104,7 @@ struct FitResultView: View {
             .padding(Theme.Spacing.m)
         }
         .background(Theme.screenBackground)
+        .floatingTabBar()
         .onAppear {
             guard !revealed else { return }
             revealed = true

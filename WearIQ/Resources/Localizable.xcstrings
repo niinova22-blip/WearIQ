@@ -1,6 +1,13 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Check": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Kontrol"}}}},
+    "Clothes": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Kıyafetler"}}}},
+    "Find my size": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Bedenimi bul"}}}},
+    "%lld left today": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Bugün %lld hak"}}}},
+    "Scan your body or enter your measurements in the Me tab first.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Önce Ben sekmesinden vücudunu tara veya ölçülerini gir."}}}},
+    "Your outfit of the day is ready in Wardrobe, under Style.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Günün kombini Gardırop'ta, Tarz bölümünde hazır."}}}},
+    "Style: your colours, cuts and outfits": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Tarz: renklerin, kesimlerin ve kombinlerin"}}}},
     "Mannequin": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Manken"}}}},
     "Face the phone with arms out": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Yüzün telefona dönükken kollarını iki yana aç"}}}},
     "One full turn in 10 seconds": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "10 saniyede bir tam tur"}}}},
@@ -1986,16 +1993,6 @@
         }
       }
     },
-    "Scan your body or enter your measurements in the Profile tab first.": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Önce Profil sekmesinden vücudunu tara veya ölçülerini gir."
-          }
-        }
-      }
-    },
     "Something went wrong": {
       "localizations": {
         "tr": {
@@ -3941,7 +3938,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sana olacak mı?"
+            "value": "Üstüne olur mu?"
           }
         }
       }
@@ -6292,16 +6289,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bugün ne giysen?"
-          }
-        }
-      }
-    },
-    "Your outfit of the day is ready in the Style tab.": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Günün kombini Stil sekmesinde hazır."
           }
         }
       }
@@ -12742,16 +12729,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sınırsız kıyafet kontrolü"
-          }
-        }
-      }
-    },
-    "The Style tab: your colours, cuts and outfits": {
-      "localizations": {
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tarz sekmesi: renklerin, kesimlerin ve kombinlerin"
           }
         }
       }

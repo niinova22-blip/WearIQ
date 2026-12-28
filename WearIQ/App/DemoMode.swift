@@ -19,11 +19,9 @@ enum DemoMode {
 
     static var initialTab: AppTab {
         switch screen {
-        case "wardrobe": .wardrobe
-        case "style": .style
-        case "profile", "passport", "memory", "body": .profile
-        case "scan": .scan
-        default: .home
+        case "wardrobe", "style": .wardrobe
+        case "profile", "passport", "memory", "body": .me
+        default: .check
         }
     }
 
@@ -37,7 +35,7 @@ enum DemoMode {
     static var opensPaywall: Bool { screen == "paywall" }
     /// The 3D body from the scan (Profile → My 3D avatar).
     static var opensBody: Bool { screen == "body" }
-    /// Every garment checked, of every kind (Home → See all).
+    /// Every garment checked, of every kind (Check → See all).
     static var opensHistory: Bool { screen == "history" }
 
     private static var turkish: Bool { Locale.current.language.languageCode?.identifier == "tr" }

@@ -1,10 +1,12 @@
 import PhotosUI
 import ProductMeasurementParser
+import SwiftData
 import SwiftUI
 import WearIQCore
 
-/// Entry point for identifying a garment: product link, barcode, size chart photo
-/// or manual entry. Every route ends in a `GarmentDraft` the user can complete.
+/// The Check tab. Entry point for identifying a garment: product link, barcode, size chart
+/// photo or manual entry (every route ends in a `GarmentDraft` the user can complete),
+/// followed by what is waiting on the shopper and the latest checks.
 struct ScanEntryView: View {
     @State private var linkText = ""
     @State private var linkTask: Task<Void, Never>?
@@ -27,6 +29,11 @@ struct ScanEntryView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     @Environment(AppContainer.self) private var container
+    @Query(sort: \SavedAnalysis.createdAt, order: .reverse) private var analyses: [SavedAnalysis]
+    @State private var remaining = 0
+    @ScaledMetric(relativeTo: .largeTitle) private var heroSize: CGFloat = 50
+    /// The checks of whoever the app is shopping for.
+    private var mine: [SavedAnalysis] { analyses.filter { $0.personID == container.activePersonID } }
     private let productService: ProductDataServicing = ProductDataService()
     private let barcodeLookup: BarcodeLookupServicing = UPCItemDBLookup()
 
@@ -40,21 +47,55 @@ struct ScanEntryView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: Theme.Spacing.l) {
+            VStack(spacing: Theme.Spacing.m) {
+                ActivePersonBanner()
+                Text("Will it fit you?")
+                    .font(.numeral(heroSize))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, Theme.Spacing.m)
+                    .accessibilityAddTraits(.isHeader)
                 linkCard
-                HStack(alignment: .top, spacing: Theme.Spacing.m) {
+                HStack(spacing: Theme.Spacing.m) {
                     barcodeTile
                     photoTile
-                    quickTile
                 }
                 .disabled(loadingLink || readingPhoto || lookingUpBarcode)
+                quickTile
+                    .disabled(loadingLink || readingPhoto || lookingUpBarcode)
                 statusMessages
-                safariTip
+                PendingPurchasesCard()
+                // Until Safari has seen something, the tip says how; then the card shows it.
+                if analyses.contains(where: { $0.fromSafari == true }) { ShoppingMemoryCard() }
+                WeightChangeCard()
+                if !mine.isEmpty { recentCard }
+                if !analyses.contains(where: { $0.fromSafari == true }) { safariTip }
             }
             .padding(Theme.Spacing.m)
         }
-        .background(Theme.screenBackground)
-        .navigationTitle("Scan a garment")
+        .background(ScreenBackdrop())
+        .safeAreaInset(edge: .bottom) { BannerAdSlot() }
+        .floatingTabBar()
+        .navigationTitle("Check")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { quotaPill }
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: analyses.count)
+        .task {
+            // Entitlements first, so a subscriber is never asked for ad consent.
+            await container.subscriptions.refreshEntitlements()
+            await container.ads.prepare(isPremium: container.isPremium)
+        }
+        // The quota store isn't observable; refresh whenever the screen shows or a new analysis lands.
+        .onAppear { remaining = container.quota.remaining() }
+        .onChange(of: analyses.count) { remaining = container.quota.remaining() }
+        #if DEBUG
+        .navigationDestination(isPresented: .constant(DemoMode.opensResult)) { DemoResultView() }
+        // Its rows link on, which a constantly presented destination doesn't survive.
+        .fullScreenCover(isPresented: .constant(DemoMode.opensHistory)) { NavigationStack { ScanHistoryView() } }
+        .fullScreenCover(isPresented: .constant(DemoMode.opensAvatar)) { DemoAvatarView() }
+        .sheet(isPresented: .constant(DemoMode.opensPaywall)) { PaywallView(reason: "Style is part of Premium.") }
+        #endif
         .navigationDestination(item: $route) { GarmentDraftView(draft: $0.draft, autoAnalyze: $0.autoAnalyze) }
         .fullScreenCover(isPresented: $showBarcode) { barcodeSheet }
         .sheet(isPresented: $showQuickCheck) {
@@ -77,19 +118,33 @@ struct ScanEntryView: View {
             if phase == .active { clipboardHasLink = UIPasteboard.general.hasURLs }
         }
         .onDisappear { cancelLink() }
-        .onChange(of: container.pendingProductLink) { _, _ in checkSharedLink() }
     }
 
     // MARK: Cards
 
+    private var quotaPill: some View {
+        Group {
+            if container.isPremium {
+                Text("Unlimited")
+            } else {
+                Text("\(remaining) left today").contentTransition(.numericText())
+            }
+        }
+        .font(.footnote)
+        .monospacedDigit()
+        .foregroundStyle(.secondary)
+        .fixedSize()
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Theme.cardBackground, in: Capsule())
+    }
+
     /// The one place to start: paste or type a link; a copied link is a single tap.
     private var linkCard: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            Text("Will it fit you?")
-                .font(.system(.title2, design: .serif, weight: .bold))
-            Text("Paste a product link to check its cut, fabric and size chart.")
-                .font(.subheadline)
-                .opacity(0.85)
+            Text("Product link")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
             if clipboardHasLink, linkText.isEmpty, !loadingLink {
                 PasteButton(payloadType: String.self) { strings in
                     guard let s = strings.first else { return }
@@ -98,8 +153,8 @@ struct ScanEntryView: View {
                     startLink()
                 }
                 .buttonBorderShape(.capsule)
-                .tint(Theme.onAccent)
-                .foregroundStyle(Theme.accentFill)
+                .tint(Theme.accentFill)
+                .foregroundStyle(Theme.onAccent)
             }
             HStack(spacing: Theme.Spacing.s) {
                 Image(systemName: "link").foregroundStyle(.secondary)
@@ -111,7 +166,6 @@ struct ScanEntryView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .onSubmit { startLink() }
-                    .foregroundStyle(.primary)
                 if !linkText.isEmpty && !loadingLink {
                     Button { linkText = "" } label: {
                         Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
@@ -120,51 +174,54 @@ struct ScanEntryView: View {
                     .accessibilityLabel("Clear link")
                 }
             }
-            .foregroundStyle(Color.primary)
             .onChange(of: linkText) { _, _ in linkError = nil; failedLinkURL = nil }
             .padding(.horizontal, 14)
             .frame(minHeight: 48)
-            .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            Button {
-                if loadingLink { cancelLink() } else { startLink() }
-            } label: {
-                Group {
-                    if loadingLink {
-                        Label("Cancel", systemImage: "xmark.circle")
-                    } else {
-                        Text("Check the fit")
-                    }
-                }
-                .font(.headline)
-                .frame(maxWidth: .infinity, minHeight: 50)
-                .foregroundStyle(Theme.accentFill)
-                .background(Theme.onAccent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(Color.black.opacity(0.3), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
+                    .allowsHitTesting(false)
             }
-            .disabled(linkText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || readingPhoto || lookingUpBarcode)
-            .opacity(linkText.isEmpty ? 0.75 : 1)
+            Button {
+                if loadingLink {
+                    cancelLink()
+                } else if linkText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    editingLink = true
+                } else {
+                    startLink()
+                }
+            } label: {
+                if loadingLink {
+                    Label("Cancel", systemImage: "xmark.circle")
+                } else {
+                    Text("Find my size")
+                }
+            }
+            .buttonStyle(.primary)
+            .disabled(readingPhoto || lookingUpBarcode)
             if loadingLink {
                 HStack {
-                    ProgressView().tint(Theme.onAccent)
+                    ProgressView()
                     Text("Reading sizes, fabric and measurements…").font(.subheadline)
                 }
             }
             if let linkError {
                 Label(linkError, systemImage: "exclamationmark.triangle.fill")
                     .font(.subheadline)
+                    .foregroundStyle(Theme.warning)
                 Button("Continue with this link") {
                     var info = ProductInfo()
                     info.pageURL = failedLinkURL
                     open(GarmentDraft(info: info))
                 }
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.onAccent)
                 .disabled(failedLinkURL == nil)
             }
         }
-        .foregroundStyle(Theme.onAccent)
-        .padding(Theme.Spacing.l)
+        .padding(Theme.Spacing.m + 2)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.accentFill, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .glass()
     }
 
     private var quickTile: some View {
@@ -174,8 +231,25 @@ struct ScanEntryView: View {
         } label: {
             tile("Quick check", symbol: "bolt.fill", busy: false)
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(.tint)
+        .buttonStyle(.pressable)
+    }
+
+    private var recentCard: some View {
+        Card {
+            HStack {
+                Text("Recent analyses").font(.headline)
+                Spacer()
+                NavigationLink("See all") { ScanHistoryView() }
+            }
+            ForEach(mine.prefix(3)) { saved in
+                NavigationLink {
+                    FitResultView(saved: saved)
+                } label: {
+                    ScanHistoryRow(saved: saved)
+                }
+                .foregroundStyle(.primary)
+            }
+        }
     }
 
     /// Even simpler: the Safari extension sizes garments while browsing.
@@ -194,22 +268,22 @@ struct ScanEntryView: View {
                 Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary)
             }
             .padding(Theme.Spacing.m)
-            .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+            .glass()
         }
         .buttonStyle(.plain)
     }
 
-    /// A round option under the link card.
+    /// A small glass option under the link card.
     private func tile(_ title: LocalizedStringKey, symbol: String, busy: Bool) -> some View {
-        VStack(spacing: Theme.Spacing.s) {
-            ZStack {
-                Circle().fill(Theme.cardBackground).frame(width: 64, height: 64)
-                    .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
-                if busy { ProgressView() } else { Image(systemName: symbol).font(.title2) }
-            }
-            Text(title).font(.footnote.weight(.medium)).multilineTextAlignment(.center).foregroundStyle(.primary)
+        HStack(spacing: Theme.Spacing.s) {
+            if busy { ProgressView() } else { Image(systemName: symbol).font(.title3) }
+            Text(title).font(.footnote.weight(.medium)).multilineTextAlignment(.leading)
         }
-        .frame(maxWidth: .infinity)
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+        .glass(18)
+        .contentShape(Rectangle())
     }
 
     @ViewBuilder
@@ -227,7 +301,6 @@ struct ScanEntryView: View {
                 tile("Barcode", symbol: "barcode.viewfinder", busy: lookingUpBarcode)
             }
             .buttonStyle(.pressable)
-            .foregroundStyle(.tint)
         }
     }
 
@@ -236,7 +309,6 @@ struct ScanEntryView: View {
             tile("Chart photo", symbol: "text.viewfinder", busy: readingPhoto)
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.tint)
         .disabled(readingPhoto)
     }
 
@@ -384,7 +456,39 @@ struct ScanEntryView: View {
     }
 }
 
+#if DEBUG
+/// Opens the newest saved analysis, for the screenshot of a fit result.
+private struct DemoResultView: View {
+    @Query(sort: \SavedAnalysis.createdAt, order: .reverse) private var analyses: [SavedAnalysis]
+
+    var body: some View {
+        if let saved = analyses.first { FitResultView(saved: saved) }
+    }
+}
+
+/// An outfit on the avatar: the jeans with the tee, as the store images show it.
+private struct DemoAvatarView: View {
+    @Query(sort: \SavedAnalysis.createdAt, order: .reverse) private var analyses: [SavedAnalysis]
+
+    var body: some View {
+        if let main = analyses.first(where: { $0.productKey == "demo-jeans" }) ?? analyses.first,
+           let spec = main.spec, let analysis = main.analysis, let size = analysis.recommendedSize?.label {
+            AvatarFitView(analysis: analysis, spec: spec, sizeLabel: size, material: main.material,
+                          productName: main.productName, imageURL: main.imageURL, startingCompanion: tee)
+        }
+    }
+
+    private var tee: AvatarFitView.Companion? {
+        guard let t = analyses.first(where: { $0.productKey == "demo-tee" }), let spec = t.spec, let analysis = t.analysis,
+              let size = analysis.recommendedSize?.label else { return nil }
+        return AvatarFitView.Companion(key: t.productKey, name: t.productName ?? "", spec: spec, analysis: analysis,
+                                       material: t.material, size: size)
+    }
+}
+#endif
+
 #Preview {
     NavigationStack { ScanEntryView() }
         .environment(AppContainer.preview())
+        .modelContainer(AppContainer.preview().modelContainer)
 }

@@ -18,7 +18,7 @@ final class AppContainer {
     let ads = AdvertisingService()
     /// Mirrors the StoreKit entitlement; drives quota, ads and premium features.
     private(set) var isPremium = false
-    /// A product link handed over by the share extension, for the scan tab to check.
+    /// A product link handed over by the share extension, for the check tab.
     var pendingProductLink: URL?
     /// A purchase whose fit the user is asked about (from its follow-up notification).
     var pendingPurchaseToken: String?
