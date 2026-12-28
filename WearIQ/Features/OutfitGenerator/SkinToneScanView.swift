@@ -20,7 +20,7 @@ struct SkinToneScanView: View {
                     .ignoresSafeArea()
                 // Where the face goes.
                 Ellipse()
-                    .strokeBorder(model.faceFound ? Color.green : .white.opacity(0.8),
+                    .strokeBorder(model.faceFound ? Theme.good : .white.opacity(0.8),
                                   style: StrokeStyle(lineWidth: 3, dash: model.faceFound ? [] : [8, 6]))
                     .frame(width: 230, height: 300)
                     .offset(y: -40)
@@ -41,7 +41,7 @@ struct SkinToneScanView: View {
                                 .font(.subheadline)
                         } else {
                             ProgressView(value: model.progress)
-                                .tint(.green)
+                                .tint(Theme.good)
                             Text(model.faceFound ? "Hold still…" : "Fit your face in the oval")
                                 .font(.headline)
                             Text("Daylight or a bright room, no filter or heavy make-up. Nothing is saved or sent.")

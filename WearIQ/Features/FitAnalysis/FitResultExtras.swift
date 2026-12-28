@@ -53,7 +53,7 @@ struct PurchaseFeedbackCard: View {
                 }
                 if let saved {
                     Label("Saved: \(size), \(saved.title)", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
+                        .foregroundStyle(Theme.good)
                 } else if ordered {
                     Label("We'll ask in a few days how \(size) fits.", systemImage: "bell.badge.fill")
                         .foregroundStyle(.tint)

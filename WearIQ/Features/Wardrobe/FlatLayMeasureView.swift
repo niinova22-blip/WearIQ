@@ -51,6 +51,7 @@ struct FlatLayMeasureView: View {
                             dismiss()
                         }
                         .buttonStyle(.borderedProminent)
+                        .foregroundStyle(Theme.onAccent)
                     } header: {
                         Text("Measured")
                     } footer: {

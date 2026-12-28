@@ -59,7 +59,8 @@ enum AvatarShareCard {
         }
         .padding(24)
         .frame(width: 420)
-        .background(Color(uiColor: .systemBackground))
+        .background(Theme.screenBackground)
+        .environment(\.colorScheme, .dark)
         let renderer = ImageRenderer(content: card)
         renderer.scale = 3
         return renderer.uiImage ?? avatar

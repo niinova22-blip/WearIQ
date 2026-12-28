@@ -48,10 +48,10 @@ struct HomeView: View {
                     .font(.headline)
                     .foregroundStyle(Theme.accentFill)
                     .frame(maxWidth: .infinity, minHeight: 50)
-                    .background(.white, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+                    .background(Theme.onAccent, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
                     .padding(.top, Theme.Spacing.s)
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.onAccent)
             .padding(Theme.Spacing.l)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.accentFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))

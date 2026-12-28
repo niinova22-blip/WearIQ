@@ -124,6 +124,8 @@ targets:
           - SKAdNetworkIdentifier: 3rd42ekr43.skadnetwork
           - SKAdNetworkIdentifier: 97r2b46745.skadnetwork
           - SKAdNetworkIdentifier: 3qcr597p9d.skadnetwork
+        # The design is dark only.
+        UIUserInterfaceStyle: Dark
         UILaunchScreen: {}
         # Followed products are re-checked in the background (price drop, size back in stock).
         BGTaskSchedulerPermittedIdentifiers: [com.niinova.weariq.track]

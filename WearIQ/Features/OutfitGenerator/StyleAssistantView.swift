@@ -91,7 +91,7 @@ struct StyleAssistantView: View {
                             .font(.subheadline.weight(.semibold))
                             .padding(.horizontal, 16)
                             .padding(.vertical, 9)
-                            .foregroundStyle(occasion == o ? .white : .primary)
+                            .foregroundStyle(occasion == o ? Theme.onAccent : .primary)
                             .background {
                                 Capsule().fill(occasion == o ? AnyShapeStyle(Theme.accentFill) : AnyShapeStyle(Theme.cardBackground))
                             }
@@ -347,7 +347,7 @@ private struct ScoreBadge: View {
             .font(.caption.weight(.bold))
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.onAccent)
             .background(Theme.accentFill, in: Capsule())
     }
 }
@@ -429,7 +429,7 @@ struct StyleLockedView: View {
                 VStack(spacing: Theme.Spacing.s) {
                     Image(systemName: "sparkles")
                         .font(.system(size: 46, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.onAccent)
                         .frame(width: 96, height: 96)
                         .background(Theme.accentFill, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
                     Text("Your personal stylist").font(.title.bold()).multilineTextAlignment(.center)

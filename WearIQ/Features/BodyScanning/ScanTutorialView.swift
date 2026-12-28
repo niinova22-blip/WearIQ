@@ -50,7 +50,7 @@ struct ScanTutorialView: View {
                         if step == .done {
                             Image(systemName: "checkmark.circle.fill")
                                 .font(.system(size: 40))
-                                .foregroundStyle(.white, .green)
+                                .foregroundStyle(Theme.onAccent, Theme.good)
                                 .shadow(color: .black.opacity(0.15), radius: 6, y: 3)
                                 .padding(.top, 14)
                                 .scaleEffect(min(1, 0.4 + local * 2.5))
@@ -60,7 +60,7 @@ struct ScanTutorialView: View {
                         if step == .turn {
                             Text(verbatim: "\(min(10, Int(local) + 1))/10")
                                 .font(.caption.monospacedDigit().weight(.bold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(Theme.onAccent)
                                 .padding(.horizontal, 10).padding(.vertical, 5)
                                 .background(Theme.accentFill, in: Capsule())
                                 .padding(10)

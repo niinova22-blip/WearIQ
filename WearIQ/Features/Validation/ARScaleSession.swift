@@ -270,6 +270,7 @@ struct ARHeightCheckView: View {
                             dismiss()
                         }
                         .buttonStyle(.borderedProminent)
+                        .foregroundStyle(Theme.onAccent)
                     }
                 }
             }

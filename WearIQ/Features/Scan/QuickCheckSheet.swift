@@ -109,7 +109,7 @@ struct QuickCheckSheet: View {
                 Text(title).font(.subheadline.weight(.semibold))
             }
             .frame(maxWidth: .infinity, minHeight: symbol == nil ? 44 : 72)
-            .foregroundStyle(selected ? .white : .primary)
+            .foregroundStyle(selected ? Theme.onAccent : .primary)
             .background {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(selected ? AnyShapeStyle(Theme.accentFill) : AnyShapeStyle(Theme.cardBackground))

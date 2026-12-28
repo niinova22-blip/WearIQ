@@ -25,7 +25,7 @@ struct CutCard: View {
                 if let size = note.size {
                     Label(String(localized: "For this cut, size \(size) suits your measurements."), systemImage: "checkmark.seal.fill")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.green)
+                        .foregroundStyle(Theme.good)
                 }
                 if let subtler = note.subtlerSize {
                     Label(String(localized: "For a less roomy look in the same style, size \(subtler) is still oversized, just less so."),

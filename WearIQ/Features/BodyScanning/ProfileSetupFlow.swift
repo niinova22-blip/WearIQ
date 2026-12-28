@@ -232,7 +232,7 @@ struct ScanGuideView: View {
                 Circle().fill(Theme.accentFill).frame(width: 64, height: 64)
                 Image(systemName: "figure.arms.open")
                     .font(.system(size: 30, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.onAccent)
                     .symbolEffect(.pulse, options: .repeating)
             }
             VStack(alignment: .leading, spacing: 4) {
@@ -258,7 +258,7 @@ struct ScanGuideView: View {
         HStack(alignment: .top, spacing: 12) {
             Text(verbatim: "\(n)")
                 .font(.subheadline.weight(.bold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.onAccent)
                 .frame(width: 26, height: 26)
                 .background(Theme.accentFill, in: Circle())
             VStack(alignment: .leading, spacing: 2) {
@@ -311,7 +311,7 @@ struct ScanGuideView: View {
                     Image(systemName: symbol).font(.title2)
                     Spacer()
                     Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(on ? Color.green : .secondary)
+                        .foregroundStyle(on ? Theme.good : .secondary)
                 }
                 Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                 Text(detail).font(.caption).foregroundStyle(.secondary)
@@ -332,11 +332,11 @@ struct ScanGuideView: View {
             Text("Photos are processed only on this phone and deleted right away. Nothing is sent anywhere.")
                 .font(.footnote)
         } icon: {
-            Image(systemName: "lock.shield.fill").foregroundStyle(.green)
+            Image(systemName: "lock.shield.fill").foregroundStyle(Theme.good)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.green.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Theme.good.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private func requestAndScan() async {

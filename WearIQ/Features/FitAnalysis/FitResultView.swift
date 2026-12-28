@@ -183,10 +183,10 @@ struct FitResultView: View {
                         .opacity(revealed ? 1 : 0)
                         .animation(.spring(response: 0.45, dampingFraction: 0.6), value: revealed)
                         .minimumScaleFactor(0.5)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.onAccent)
                         .frame(width: 92, height: 92)
                         .background(Theme.accentFill, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-                        .shadow(color: Color.accentColor.opacity(0.35), radius: 16, y: 8)
+                        .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
                         .accessibilityHidden(true)
                 }
                 VStack(alignment: .leading, spacing: 6) {
@@ -213,7 +213,7 @@ struct FitResultView: View {
                       : String(localized: "Your tag says \(tagSize); \(recommended) should fit you better."),
                       systemImage: tagSize == recommended ? "checkmark.seal.fill" : "arrow.left.arrow.right")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(tagSize == recommended ? Color.green : Theme.warning)
+                    .foregroundStyle(tagSize == recommended ? Theme.good : Theme.warning)
             }
             Text(FitExplanation.text(for: analysis))
                 .font(.callout)
@@ -251,7 +251,7 @@ struct FitResultView: View {
                             RoundedRectangle(cornerRadius: 14, style: .continuous)
                                 .fill(selectedLabel == size.label ? AnyShapeStyle(Theme.accentFill) : AnyShapeStyle(Theme.cardBackground))
                         }
-                        .foregroundStyle(selectedLabel == size.label ? .white : .primary)
+                        .foregroundStyle(selectedLabel == size.label ? Theme.onAccent : .primary)
                     }
                     .accessibilityLabel(isRecommended ? Text("Size \(size.label), recommended") : Text("Size \(size.label)"))
                     .accessibilityAddTraits(selectedLabel == size.label ? .isSelected : [])

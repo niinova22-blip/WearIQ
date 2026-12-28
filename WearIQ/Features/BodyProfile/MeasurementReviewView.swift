@@ -229,7 +229,7 @@ private struct MeasurementEditor: View {
                     Text("cm").foregroundStyle(.secondary)
                 }
                 if let error {
-                    Text(error).font(.footnote).foregroundStyle(.red)
+                    Text(error).font(.footnote).foregroundStyle(Theme.bad)
                 }
             } footer: {
                 Text(dimension.howToMeasure)

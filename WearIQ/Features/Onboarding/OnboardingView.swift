@@ -38,7 +38,7 @@ struct OnboardingView: View {
                                 .frame(width: 120, height: 120)
                             Image(systemName: pages[i].symbol)
                                 .font(.system(size: 52, weight: .semibold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(Theme.onAccent)
                                 .symbolEffect(.bounce, value: page == i)
                         }
                         .accessibilityHidden(true)

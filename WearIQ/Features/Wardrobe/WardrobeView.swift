@@ -49,7 +49,7 @@ struct WardrobeView: View {
                 } description: {
                     Text("Add the clothes you own to get outfit suggestions.")
                 } actions: {
-                    Button("Add item") { adding = true }.buttonStyle(.borderedProminent)
+                    Button("Add item") { adding = true }.buttonStyle(.borderedProminent).foregroundStyle(Theme.onAccent)
                 }
             } else {
                 list
@@ -152,7 +152,7 @@ struct FilterChip: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
                 .background(selected ? Color.accentColor : Theme.screenBackground, in: Capsule())
-                .foregroundStyle(selected ? .white : .primary)
+                .foregroundStyle(selected ? Theme.onAccent : .primary)
         }
         .buttonStyle(.pressable)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -177,6 +177,7 @@ struct PremiumFeaturePlaceholder: View {
                 Label("Unlock with Premium", systemImage: "crown.fill")
             }
             .buttonStyle(.borderedProminent)
+            .foregroundStyle(Theme.onAccent)
         }
         .background(Theme.screenBackground)
         .sheet(isPresented: $showPaywall) { PaywallView() }

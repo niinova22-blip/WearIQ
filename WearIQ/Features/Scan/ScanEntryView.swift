@@ -98,8 +98,8 @@ struct ScanEntryView: View {
                     startLink()
                 }
                 .buttonBorderShape(.capsule)
-                .tint(.white)
-                .foregroundStyle(Color.accentColor)
+                .tint(Theme.onAccent)
+                .foregroundStyle(Theme.accentFill)
             }
             HStack(spacing: Theme.Spacing.s) {
                 Image(systemName: "link").foregroundStyle(.secondary)
@@ -137,14 +137,14 @@ struct ScanEntryView: View {
                 }
                 .font(.headline)
                 .frame(maxWidth: .infinity, minHeight: 50)
-                .foregroundStyle(Color.accentColor)
-                .background(.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .foregroundStyle(Theme.accentFill)
+                .background(Theme.onAccent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             .disabled(linkText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || readingPhoto || lookingUpBarcode)
             .opacity(linkText.isEmpty ? 0.75 : 1)
             if loadingLink {
                 HStack {
-                    ProgressView().tint(.white)
+                    ProgressView().tint(Theme.onAccent)
                     Text("Reading sizes, fabric and measurements…").font(.subheadline)
                 }
             }
@@ -157,10 +157,11 @@ struct ScanEntryView: View {
                     open(GarmentDraft(info: info))
                 }
                 .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.onAccent)
                 .disabled(failedLinkURL == nil)
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Theme.onAccent)
         .padding(Theme.Spacing.l)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.accentFill, in: RoundedRectangle(cornerRadius: 28, style: .continuous))

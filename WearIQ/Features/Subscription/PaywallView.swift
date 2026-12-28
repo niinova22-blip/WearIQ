@@ -40,10 +40,10 @@ struct PaywallView: View {
                     productButtons
                     if subscriptions.isPremium {
                         Label("Premium is active. Thank you!", systemImage: "checkmark.seal.fill")
-                            .foregroundStyle(.green)
+                            .foregroundStyle(Theme.good)
                     }
                     if let error = subscriptions.lastError {
-                        Text(error).font(.footnote).foregroundStyle(.red)
+                        Text(error).font(.footnote).foregroundStyle(Theme.bad)
                     }
                     legal
                 }
@@ -98,7 +98,7 @@ struct PaywallView: View {
                                         Text("Save \(saving)%")
                                             .font(.caption.weight(.bold))
                                             .padding(.horizontal, 7).padding(.vertical, 2)
-                                            .background(.white, in: Capsule())
+                                            .background(Theme.onAccent, in: Capsule())
                                             .foregroundStyle(Theme.accentFill)
                                     }
                                 }
@@ -113,13 +113,13 @@ struct PaywallView: View {
                             }
                             Spacer()
                             if purchasing == product.id {
-                                ProgressView().tint(yearly ? .white : .accentColor)
+                                ProgressView().tint(yearly ? Theme.onAccent : .accentColor)
                             } else {
                                 Text(product.displayPrice).font(.headline)
                             }
                         }
                         .padding(Theme.Spacing.m)
-                        .foregroundStyle(yearly ? Color.white : Color.primary)
+                        .foregroundStyle(yearly ? Theme.onAccent : Color.primary)
                         .background {
                             if yearly {
                                 RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.accentFill)
@@ -165,7 +165,7 @@ extension PaywallView {
                         Text("Save \(saving)%")
                             .font(.caption.weight(.bold))
                             .padding(.horizontal, 7).padding(.vertical, 2)
-                            .background(.white, in: Capsule())
+                            .background(Theme.onAccent, in: Capsule())
                             .foregroundStyle(Theme.accentFill)
                     }
                 }
@@ -175,7 +175,7 @@ extension PaywallView {
             Text(price).font(.headline)
         }
         .padding(Theme.Spacing.m)
-        .foregroundStyle(yearly ? Color.white : Color.primary)
+        .foregroundStyle(yearly ? Theme.onAccent : Color.primary)
         .background {
             if yearly {
                 RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.accentFill)

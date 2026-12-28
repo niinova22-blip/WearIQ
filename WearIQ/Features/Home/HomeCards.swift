@@ -79,6 +79,7 @@ struct WeightChangeCard: View {
                     HStack {
                         Button("Scan again") { rescanning = true }
                             .buttonStyle(.borderedProminent)
+                            .foregroundStyle(Theme.onAccent)
                         Button("Use an estimate for now") { useEstimate(change, profile) }
                             .buttonStyle(.bordered)
                     }

@@ -92,20 +92,20 @@ struct BodyScanView: View {
         return VStack(spacing: Theme.Spacing.m) {
             Image(systemName: ready ? "camera.fill" : (shot.station == 7 ? "arrow.turn.up.left" : "figure.arms.open"))
                 .font(.system(size: 96, weight: .heavy))
-                .foregroundStyle(ready ? Color.green : .white)
+                .foregroundStyle(ready ? Theme.good : .white)
                 .symbolEffect(.pulse, isActive: !ready)
                 .contentTransition(.symbolEffect(.replace))
             Text(ready ? String(localized: "Hold still…") : StationGuide.title(shot.station))
-                .font(.system(size: 36, weight: .heavy, design: .serif))
+                .font(.system(size: 36, weight: .heavy))
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
                 .minimumScaleFactor(0.6)
             Text(shot.level.followUpTitle)
-                .font(.system(size: 22, weight: .semibold, design: .serif))
+                .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.8))
             Text(ready ? String(localized: "Measuring…") : shot.direction)
                 .multilineTextAlignment(.center)
-                .font(.system(size: 18, weight: .semibold, design: .serif))
+                .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.85))
         }
         .padding(Theme.Spacing.l)
@@ -127,7 +127,7 @@ struct BodyScanView: View {
 
     private func stepBadge(_ n: Int, active: Bool, title: LocalizedStringKey) -> some View {
         Label { Text(title) } icon: { Text("\(n)").monospacedDigit() }
-            .font(.system(size: 26, weight: active ? .heavy : .regular, design: .serif))
+            .font(.system(size: 26, weight: active ? .heavy : .regular))
             .foregroundStyle(active ? .white : .white.opacity(0.5))
     }
 
@@ -143,16 +143,16 @@ struct BodyScanView: View {
                         .foregroundStyle(.black)
                         .padding(.vertical, Theme.Spacing.s)
                         .padding(.horizontal, Theme.Spacing.m)
-                        .background(.yellow, in: Capsule())
+                        .background(Theme.warning, in: Capsule())
                         .accessibilityIdentifier("lensSmudged")
                 }
                 instructionCard(issue?.instruction ?? String(localized: "Hold still…"),
                                 symbol: issue == nil ? "checkmark.circle.fill" : "figure.stand",
-                                tint: issue == nil ? .green : .white)
+                                tint: issue == nil ? Theme.good : .white)
             }
         case let .countdown(n):
             Text("\(n)")
-                .font(.system(size: 220, weight: .heavy, design: .serif))
+                .font(.system(size: 220, weight: .heavy))
                 .foregroundStyle(.white)
                 .contentTransition(.numericText())
                 .shadow(color: .black.opacity(0.8), radius: 12)
@@ -167,7 +167,7 @@ struct BodyScanView: View {
             VStack(spacing: Theme.Spacing.m) {
                 ProgressView().tint(.white).controlSize(.large)
                 Text("Measuring on your device…")
-                    .font(.system(size: 28, weight: .bold, design: .serif))
+                    .font(.system(size: 28, weight: .bold))
                     .foregroundStyle(.white)
             }
             .padding(Theme.Spacing.l)
@@ -208,10 +208,10 @@ struct BodyScanView: View {
             VStack(spacing: Theme.Spacing.m) {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 88, weight: .bold))
-                    .foregroundStyle(.green)
+                    .foregroundStyle(Theme.good)
                     .symbolEffect(.bounce, value: model.stage)
                 Text("Scan complete")
-                    .font(.system(size: 36, weight: .heavy, design: .serif))
+                    .font(.system(size: 36, weight: .heavy))
                     .foregroundStyle(.white)
             }
             .padding(Theme.Spacing.xl)
@@ -227,17 +227,17 @@ struct BodyScanView: View {
     private func clothingCard(_ findings: [ClothingCheck.Finding]) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             Label("Your clothes look loose", systemImage: "tshirt.fill")
-                .font(.system(size: 28, weight: .heavy, design: .serif))
+                .font(.system(size: 28, weight: .heavy))
                 .foregroundStyle(Theme.warning)
             Text(findings.contains(.looseSleeves) && findings.contains(.looseTop)
                  ? "Your sleeves and top look loose, which adds centimetres to every measurement."
                  : findings.contains(.looseSleeves)
                  ? "Your sleeves look loose, which adds centimetres to the measurements."
                  : "Your top hides your waist, which adds centimetres to the measurements.")
-                .font(.system(size: 20, weight: .medium, design: .serif))
+                .font(.system(size: 20, weight: .medium))
                 .foregroundStyle(.white)
             Text("Take it off or change into something fitted, then come back to the front position.")
-                .font(.system(size: 18, design: .serif))
+                .font(.system(size: 18))
                 .foregroundStyle(.white.opacity(0.8))
             Button("I've changed, try again") { model.retryAfterChangingClothes() }
                 .buttonStyle(.primary)
@@ -265,7 +265,7 @@ struct BodyScanView: View {
                         Text(progress, format: .percent.precision(.fractionLength(0)))
                             .font(.title2.bold()).monospacedDigit()
                     } else if let n = model.turn.countdown {
-                        Text("\(n)").font(.system(size: 48, weight: .heavy, design: .serif))
+                        Text("\(n)").font(.system(size: 48, weight: .heavy))
                             .contentTransition(.numericText())
                     } else {
                         Image(systemName: "figure.arms.open").font(.largeTitle)
@@ -273,7 +273,7 @@ struct BodyScanView: View {
                 }
                 .frame(width: 84, height: 84)
                 Text(message)
-                    .font(.system(size: 30, weight: .heavy, design: .serif))
+                    .font(.system(size: 30, weight: .heavy))
                     .minimumScaleFactor(0.65)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -311,7 +311,7 @@ struct BodyScanView: View {
             Image(systemName: symbol)
                 .font(.system(size: 56, weight: .bold))
             Text(text)
-                .font(.system(size: 36, weight: .heavy, design: .serif))
+                .font(.system(size: 36, weight: .heavy))
                 .minimumScaleFactor(0.6)
                 .lineLimit(3)
         }
@@ -428,7 +428,7 @@ private struct LevelLines: View {
                     .stroke(Color.white.opacity(0.7),
                             style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [5, 5]))
                     Text(level.title)
-                        .font(.system(size: 13, weight: .bold, design: .serif))
+                        .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(Color.white.opacity(0.85))
                         .shadow(color: .black.opacity(0.8), radius: 3)
                         .position(point(l.right + pad, l.y, in: rect))
