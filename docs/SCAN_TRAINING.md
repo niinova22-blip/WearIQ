@@ -246,7 +246,7 @@ python scripts/scan_training/train_two_view.py --train two_wide.csv two_nhanes_w
 §10'daki sonuçtan sonra yeni fikirler denendi. **Simülasyonda ön + yan poz artık dönüş videosundan (engine C) daha az hata yapıyor.** Gerçek telefonda mezurayla henüz sınanmadı.
 
 **Önce simülatörde iki sorun bulundu:**
-- **Omuzlarda açık boşluk vardı** (düzeltildi, test eklendi). Yandan bakışta göğüs satırları olduğundan çok dar okunuyordu. §10 ve öncesindeki göğüs sayıları bu hatayı taşıyor. Uygulamadaki engine C ağırlıkları da bu hatalı veriyle eğitildi: düzeltilmiş gövdelerde, görülmemiş koşullarda göğsü ortalama 1,2 cm büyük okuyor. Ağırlıklar değiştirilmedi; yeniden eğitilmesi gerekiyor.
+- **Omuzlarda açık boşluk vardı** (düzeltildi, test eklendi). Yandan bakışta göğüs satırları olduğundan çok dar okunuyordu. §10 ve öncesindeki göğüs sayıları bu hatayı taşıyor. Uygulamadaki engine C ağırlıkları da bu hatalı veriyle eğitildi: düzeltilmiş gövdelerde, görülmemiş koşullarda göğsü ortalama 1,2 cm büyük okuyor. Ağırlıklar §12'de yeniden eğitildi.
 - **Gövdeler birbirine fazla benziyordu.** Sekiz ölçüsü aynı olan iki kişinin göbek yüksekliği simülasyonda 0,2 cm, gerçekte (ANSUR II) 1,5 cm oynuyor. Maske hataları da her karede bağımsızdı. Bu yüzden sonuçlar iki varsayımla veriliyor. "Sıkı" olanda kişiye özgü gövde şekli ve kareler boyunca süren maske hatası var; güvenilecek olan odur.
 
 **En iyi düzen:** önden 10 kare, yana dönerken 20 kare, yandan 10 kare; toplam yaklaşık 4 saniye. Kullanıcı ek bir şey yapmıyor.
@@ -287,6 +287,69 @@ python scripts/scan_training/train_two_view.py --train two_wide.csv two_nhanes_w
 - Engine C'ye bu fikirler (tam profil, eğim, lens) uygulanmadı; uygulanırsa o da iyileşebilir.
 - Nefes, kıyafet ve yanlış girilen boy ya da kilo simüle edilmiyor.
 - Test kişileri önceki turlarda da kullanıldı; yalnızca çekimleri yeni.
-- Yeni ağırlıklar uygulamaya aktarılmadı.
+- Bu bölümdeki ağırlıklar uygulamaya aktarılmadı; uygulamaya girenler §12'de.
 
-**Çalıştırma:** §10'daki komutlar; ek ortam değişkenleri `TWOVIEW_PASSING=1`, sıkı varsayım için `SCAN_BODIES=varied SCAN_MASK=correlated SCAN_SHAPES=4 SCAN_REPEATS=3`, eski varsayım için `SCAN_REPEATS=12`, test çekimleri için `SCAN_SPLIT=test SCAN_SEED=4052`.
+**Çalıştırma:** §10'daki komutlar; sıkı varsayım için `SCAN_BODIES=varied SCAN_MASK=correlated SCAN_SHAPES=4 SCAN_REPEATS=3`, eski varsayım için `SCAN_REPEATS=12`, test çekimleri için `SCAN_SPLIT=test SCAN_SEED=4052`.
+
+## 12. Uygulamaya giren motorlar (2026-12-28)
+
+Tüm sayılar simülasyondur. Gerçek telefonda mezurayla sınanmadı.
+
+### İki pozlu tarama: `TwoPoseScan`
+
+Uygulama her kareyi `ScanPicture`'a, kareleri de `TwoPoseScan`'e verir. Sonuç göğüs, bel ve kalça ile belirsizlikleridir. Bir şey eksikse ya da model böyle bir girdi görmediyse sonuç boş döner, tahmin yapılmaz.
+
+**Eğitim ve telefon aynı kodu kullanıyor.** Simülatör artık her kareyi gerçek bir maske olarak çiziyor (telefonun yana yatıklığıyla birlikte), eklemleri ve sensör okumasını ekliyor ve hepsini uygulamanın koduna ölçtürüyor. §11'de kenarlar maske çizilmeden hesaplanıyordu. İki fark daha var:
+- Omuz ve kalça yüksekliği artık resimdeki satırdan, perspektif geri alınarak bulunuyor.
+- Resme sığmayan kişi geri çekiliyor, çok küçük görünen yaklaşıyor (uygulama da bunu istiyor).
+
+**Eğitim:** sıkı varsayım, `TWOVIEW_AIM=2 SCAN_CROOKED=2`, kişi başına 12 çekim. **Sınav:** §11'deki kişiler ve gövdeler, 2° nişan hatası. MAE, cm; iki poz / aynı yöntemle eğitilmiş engine C:
+
+| Küme | n | Göğüs | Bel | Kalça |
+|---|---:|---|---|---|
+| ANSUR, normal | 961 | 1,22 / 1,46 | 1,23 / 1,66 | 1,05 / 1,20 |
+| ANSUR, görülmemiş | 961 | 1,44 / 1,76 | 1,65 / 2,18 | 1,24 / 1,50 |
+| NHANES BMI 30+, normal | 414 | 0,68 / 0,86 | 1,34 / 2,08 | 0,86 / 1,39 |
+| NHANES BMI 30+, görülmemiş | 414 | 0,83 / 1,03 | 1,82 / 2,67 | 1,12 / 1,79 |
+
+Swift'te aynı 961 kişi, maskeden sonuca kadar, her ölçüde Python ile 0,01 cm içinde aynı çıktı (`TwoPoseAccuracyTests`, hepsi için `TWOVIEW_EVERY=1`).
+
+**Belirsizlik** doğrulama kişilerindeki RMSE'nin iki katı: göğüs 3,2, bel 4,1, kalça 3,0 cm; ağlar birbirinden ayrıldıkça büyüyor. İki kat bir ölçüm değil, varsayım: literatürde gerçek kişilerdeki hata sentetiktekinin 2–3 katı.
+
+**Girdiler yanlışsa** (81 kişi, görülmemiş koşullar, göğüs / bel / kalça MAE; doğrusu 1,48 / 1,37 / 1,21):
+- Eğim işareti ters: 2,13 / 1,53 / 1,39; taramaların yalnız beşte biri reddediliyor. İşaret telefonda ayrıca kontrol edilmeli.
+- Yana yatıklık işareti ters: 1,54 / 1,90 / 1,45.
+- Kilo 5 kg fazla girilmiş: 2,96 / 2,56 / 2,47.
+- Boy 3 cm fazla girilmiş: 1,45 / 1,38 / 1,21.
+
+### Dönüş videosu: engine C'nin yeni ağırlıkları
+
+Omuzları kapalı gövdelerle, sıkı varsayım ve `SCAN_CROOKED=2` ile yeniden eğitildi (yöntem `train.py`, tek ağ). Aynı test çekimlerinde MAE (bias), cm, eski → yeni:
+
+| Küme | Göğüs | Bel | Kalça |
+|---|---|---|---|
+| Sıkı, ANSUR normal | 1,73 (+0,02) → 1,48 (−0,04) | 2,10 (+0,14) → 1,70 (−0,19) | 1,27 (+0,06) → 1,21 (−0,10) |
+| Sıkı, ANSUR görülmemiş | 2,34 (+0,76) → 1,78 (+0,34) | 2,60 (+0,54) → 2,22 (+0,20) | 1,75 (+0,12) → 1,52 (−0,04) |
+| Sıkı, NHANES normal | 1,10 (+0,23) → 0,87 (−0,18) | 2,53 (−0,37) → 2,27 (−0,61) | 1,41 (+0,09) → 1,41 (−0,23) |
+| Sıkı, NHANES görülmemiş | 1,52 (+0,69) → 1,10 (+0,25) | 3,56 (0,00) → 2,77 (−0,32) | 2,23 (+0,15) → 1,81 (−0,15) |
+| Eski varsayım, ANSUR normal | 1,41 (+0,27) → 1,38 (+0,23) | 1,34 (+0,16) → 1,52 (−0,12) | 1,15 (−0,02) → 1,17 (−0,16) |
+| Eski varsayım, ANSUR görülmemiş | 2,05 (+0,97) → 1,68 (+0,51) | 1,95 (+0,55) → 1,95 (+0,30) | 1,55 (+0,03) → 1,40 (−0,05) |
+| Eski varsayım, NHANES normal | 0,88 (+0,38) → 0,74 (+0,03) | 1,34 (+0,19) → **2,13** (−0,32) | 1,04 (−0,05) → **1,26** (−0,24) |
+| Eski varsayım, NHANES görülmemiş | 1,27 (+0,86) → 0,96 (+0,43) | 2,66 (+0,34) → 2,62 (+0,06) | 1,82 (+0,11) → 1,59 (−0,10) |
+
+Sıkı varsayımda hiçbir ölçü kötüleşmedi. Birbirine çok benzeyen eski gövdelerde bel kötüleşti (en çok kilolularda, 1,34 → 2,13): eski ağırlıklar o benzerliği ezberlemişti. Belirtilen belirsizlik de büyüdü: göğüs 3,35 → 3,77, bel 4,42 → 5,76, kalça 3,21 → 3,85 cm.
+
+**Çalıştırma** (`WearIQKit` içinden, ortak: `SCAN_NHANES_SPLIT=person SCAN_BODIES=varied SCAN_MASK=correlated`; her biri `SCAN_SOURCE=ansur` ve `nhanes` ile):
+
+```sh
+# eğitim (~17 dk); engine C için TWOVIEW_DATA yerine SCAN_DATA ve ScanDataExport.export, TWOVIEW_AIM olmadan
+SCAN_SEED=1 SCAN_SPLIT=train,val SCAN_DOMAIN=wide SCAN_SHAPES=4 SCAN_REPEATS=3 SCAN_CROOKED=2 TWOVIEW_AIM=2 TWOVIEW_DATA=wide_ansur.csv \
+  swift test --scratch-path .build-opt -Xswiftc -O --filter TwoViewDataExport.export
+# test: SCAN_DOMAIN=normal ve unseen
+SCAN_SEED=4052 SCAN_SPLIT=test SCAN_DOMAIN=normal TWOVIEW_AIM=2 TWOVIEW_DATA=test_ansur_normal.csv swift test --scratch-path .build-opt -Xswiftc -O --filter TwoViewDataExport.export
+cd ..
+# §10'daki komut, sonuna --export: ağırlıklar Resources/TwoViewGirths.bin'e yazılır
+python scripts/scan_training/train_two_view.py --train ... --turn-train ... --test ... --export
+# engine C: ilk dosyada ansur ve nhanes eğitim satırları ile test satırları bir arada
+python scripts/scan_training/train.py c_train.csv turn_unseen.csv --export
+```
