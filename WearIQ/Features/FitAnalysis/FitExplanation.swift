@@ -139,6 +139,25 @@ enum FitExplanation {
         return parts.isEmpty ? nil : parts.joined(separator: ", ") + "."
     }
 
+    static var estimatesSentence: String {
+        String(localized: "This is from your height and weight only, and people of the same height and weight differ by a size. A scan or a tape measurement makes it sure.")
+    }
+
+    /// The regions that decide a garment of this kind, the most telling first.
+    static func keyRegions(for category: GarmentCategory?) -> [FitRegion] {
+        category?.isBottom == true ? [.waist, .hip, .thigh, .inseam] : [.chest, .shoulder, .waist, .sleeve]
+    }
+
+    /// One sentence for the result screen: what wearing `size` is like where it matters
+    /// most. The whole explanation when no size fits or data is missing.
+    static func reason(for analysis: FitAnalysis, size: SizeFit?, category: GarmentCategory?) -> String {
+        if case .insufficientData = analysis.recommendation { return text(for: analysis) }
+        guard analysis.noSizeFits == nil, let size else { return text(for: analysis) }
+        let judged = keyRegions(for: category).compactMap { size.region($0) }.filter { $0.verdict != .insufficientData }
+        guard let region = judged.first(where: { $0.verdict != .ideal }) ?? judged.first else { return text(for: analysis) }
+        return region.wearNote(category: category)
+    }
+
     static func text(for analysis: FitAnalysis) -> String {
         var sentences: [String] = []
         // Said first: no size of this garment fits, the size named is only the nearest.
@@ -177,7 +196,7 @@ enum FitExplanation {
                 }
             }
             if analysis.fromEstimates == true {
-                sentences.append(String(localized: "This is from your height and weight only, and people of the same height and weight differ by a size. A scan or a tape measurement makes it sure."))
+                sentences.append(estimatesSentence)
             } else if best.regions.contains(where: { $0.confidence == .low && $0.verdict != .insufficientData }) {
                 sentences.append(String(localized: "Some of your measurements are estimates, so treat this as a guide."))
             }

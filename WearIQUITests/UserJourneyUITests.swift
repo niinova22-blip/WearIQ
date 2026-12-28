@@ -73,10 +73,12 @@ final class UserJourneyUITests: XCTestCase {
 
         // The result on the avatar, then back.
         let avatar = button(containing: "See it on my avatar")
-        app.swipeUp()
-        tap(avatar, "See it on my avatar")
+        scrolledTo(avatar, "See it on my avatar").tap()
         tap(app.buttons["Done"], "avatar Done", timeout: 30)
         XCTAssertTrue(app.navigationBars["Fit analysis"].waitForExistence(timeout: 8))
+        scrolledTo(app.buttons["result.details"], "Details").tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'region by region'")).firstMatch
+            .waitForExistence(timeout: 5), "the details didn't open")
 
         // Choosing the tab again returns to Check, where the history has the check.
         tap(tab("check"), "Check tab")

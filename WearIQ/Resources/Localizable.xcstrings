@@ -1,6 +1,10 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Recommended size": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Önerilen beden"}}}},
+    "Nearest size": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "En yakın beden"}}}},
+    "Details": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Ayrıntılar"}}}},
+    "Measure with a tape: %@. Let's settle it.": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Mezurayla ölç: %@. Kararı netleştirelim."}}}},
     "Check": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Kontrol"}}}},
     "Clothes": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Kıyafetler"}}}},
     "Find my size": {"localizations": {"tr": {"stringUnit": {"state": "translated", "value": "Bedenimi bul"}}}},
