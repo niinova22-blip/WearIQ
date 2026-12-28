@@ -145,7 +145,9 @@ struct ScanSimulator {
             unseen ? Float((rng.uniform() < 0.5 ? -1 : 1) * rng.range(a, b) * .pi / 180)
                 : crooked > 0 ? Float(crooked * rng.gaussian() * .pi / 180) : 0
         }
-        let roll = tilt(2, 5), lean = tilt(1, 4)
+        // Drawn either way, so that a levelled recording is otherwise the same one.
+        let held = tilt(2, 5), lean = tilt(1, 4)
+        let roll = off.contains("roll") ? 0 : held
         let lopsided = unseen ? rng.range(0.5, 2.5) * (rng.uniform() < 0.5 ? -1 : 1) : 0
         var ratios = levelRatios(rng: &rng)
         if off.contains("levels") {
