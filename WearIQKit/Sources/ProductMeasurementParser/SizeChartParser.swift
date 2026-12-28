@@ -217,45 +217,41 @@ public struct SizeChartParser: Sendable {
         }
     }
 
-    /// A table's size header. A struct, not a tuple: the optional tuple crashed the
-    /// optimising compiler on CI ("SIL verification failed").
-    private struct SizeHeader {
-        var labels: [String]
-        /// "eu", "us"… when the header names its system.
-        var system: String?
-        /// Whether measurements have followed it.
-        var hasData = false
-    }
-
     /// The text cut before each size header after the first. A line naming a garment just
     /// above a header titles its table.
     static func tableBlocks(_ text: String) -> [(title: String?, lines: [String])] {
         var blocks: [(title: String?, lines: [String])] = []
         var previous: String?
-        var current: SizeHeader?
+        // The last size header: plain variables, since an optional tuple or struct here
+        // crashed the optimising compiler on CI ("SIL verification failed").
+        var labels: [String] = []   // empty until a header is seen
+        var headerSystem: String?   // "eu", "us"... when it names one
+        var hasData = false         // whether measurements have followed it
         for line in text.split(whereSeparator: \.isNewline).map({ String($0) }) {
             let tokens = tokens(line)
             guard !tokens.isEmpty else { continue }
             let named = previous.flatMap { dimension(for: fold($0)) == nil && GarmentClassifier.category(namedIn: $0) != nil ? $0 : nil }
             var header = sizeHeader(tokens)
             let system = tokens.prefix(2).map(fold).first { ["eu", "us", "uk", "fr", "it", "de", "jp"].contains($0) }
-            if let current, let labels = header {
+            if !labels.isEmpty, let found = header {
                 // A later header is mostly labels; "the model wears S, also M" is not one.
-                if dimension(for: fold(line)) != nil || labels.count * 2 < tokens.count { header = nil }
+                if dimension(for: fold(line)) != nil || found.count * 2 < tokens.count { header = nil }
                 // "EU 36 38 40" inside a table is the same sizes in another system, unless
                 // it follows measurements and is plainly another table's.
-                else if system != nil, !(current.hasData && (named != nil || labels.count != current.labels.count
-                                                              || (system == current.system && labels != current.labels))) {
+                else if system != nil, !(hasData && (named != nil || found.count != labels.count
+                                                     || (system == headerSystem && found != labels))) {
                     header = nil
                 }
             }
             if let header {
-                if current == nil { blocks.removeAll() }
+                if labels.isEmpty { blocks.removeAll() }
                 blocks.append((named, [line]))
-                current = SizeHeader(labels: header, system: system)
+                labels = header
+                headerSystem = system
+                hasData = false
             } else {
                 if blocks.isEmpty { blocks.append((nil, [line])) } else { blocks[blocks.count - 1].lines.append(line) }
-                if dimension(for: fold(line)) != nil { current?.hasData = true }
+                if dimension(for: fold(line)) != nil { hasData = true }
             }
             previous = line
         }
