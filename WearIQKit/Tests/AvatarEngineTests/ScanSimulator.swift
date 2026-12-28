@@ -131,15 +131,23 @@ struct ScanSimulator {
         var dilation: Double
     }
 
-    func conditions(rng: inout RNG, domain: Domain, off: Set<String> = []) -> Conditions {
+    /// - Parameter crooked: how far (SD, degrees) the user leans and the phone is rolled in
+    ///   the domains that have neither: a way to train for what `.unseen` tests with. (`views`
+    ///   levels its pictures, so there it is the lean alone.)
+    func conditions(rng: inout RNG, domain: Domain, off: Set<String> = [], crooked: Double = 0) -> Conditions {
         let shifted: Bool = switch domain {
         case .normal: false
         case .shifted: true
         case .wide, .unseen: rng.uniform() < 0.5
         }
         let unseen = domain == .unseen
-        let roll = unseen ? Float((rng.uniform() < 0.5 ? -1 : 1) * rng.range(2, 5) * .pi / 180) : 0
-        let lean = unseen ? Float((rng.uniform() < 0.5 ? -1 : 1) * rng.range(1, 4) * .pi / 180) : 0
+        func tilt(_ a: Double, _ b: Double) -> Float {
+            unseen ? Float((rng.uniform() < 0.5 ? -1 : 1) * rng.range(a, b) * .pi / 180)
+                : crooked > 0 ? Float(crooked * rng.gaussian() * .pi / 180) : 0
+        }
+        // Drawn either way, so that a levelled recording is otherwise the same one.
+        let held = tilt(2, 5), lean = tilt(1, 4)
+        let roll = off.contains("roll") ? 0 : held
         let lopsided = unseen ? rng.range(0.5, 2.5) * (rng.uniform() < 0.5 ? -1 : 1) : 0
         var ratios = levelRatios(rng: &rng)
         if off.contains("levels") {
@@ -271,8 +279,8 @@ struct ScanSimulator {
     }
 
     func record(heightCm: Double, rng: inout RNG, off: Set<String> = [], domain: Domain = .normal,
-                stops: Bool = false, noise: MaskNoise = .independent) -> Recording {
-        let c = conditions(rng: &rng, domain: domain, off: off)
+                stops: Bool = false, noise: MaskNoise = .independent, crooked: Double = 0) -> Recording {
+        let c = conditions(rng: &rng, domain: domain, off: off, crooked: crooked)
         let (shifted, roll, lean, lopsided, ratios) = (c.shifted, c.roll, c.lean, c.lopsided, c.ratios)
         let (hair, distance, camHeight, pitch, focal) = (c.hair, c.distance, c.camHeight, c.pitch, c.focal)
         let (maskWidth, maskHeight, edgeNoise, dilation) = (c.maskWidth, c.maskHeight, c.edgeNoise, c.dilation)

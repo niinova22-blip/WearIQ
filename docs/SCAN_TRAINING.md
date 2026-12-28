@@ -240,3 +240,53 @@ python scripts/scan_training/train_two_view.py --train two_wide.csv two_nhanes_w
   --test normal=two_normal.csv:turn_normal.csv unseen=two_unseen.csv:turn_unseen.csv \
          nhanes_normal=two_nhanes_normal.csv:turn_nhanes_normal.csv nhanes_unseen=two_nhanes_unseen.csv:turn_nhanes_unseen.csv
 ```
+
+## 11. İki pozlu taramada hatayı düşürme (2026-12-28)
+
+§10'daki sonuçtan sonra yeni fikirler denendi. **Simülasyonda ön + yan poz artık dönüş videosundan (engine C) daha az hata yapıyor.** Gerçek telefonda mezurayla henüz sınanmadı.
+
+**Önce simülatörde iki sorun bulundu:**
+- **Omuzlarda açık boşluk vardı** (düzeltildi, test eklendi). Yandan bakışta göğüs satırları olduğundan çok dar okunuyordu. §10 ve öncesindeki göğüs sayıları bu hatayı taşıyor. Uygulamadaki engine C ağırlıkları da bu hatalı veriyle eğitildi: düzeltilmiş gövdelerde, görülmemiş koşullarda göğsü ortalama 1,2 cm büyük okuyor. Ağırlıklar değiştirilmedi; yeniden eğitilmesi gerekiyor.
+- **Gövdeler birbirine fazla benziyordu.** Sekiz ölçüsü aynı olan iki kişinin göbek yüksekliği simülasyonda 0,2 cm, gerçekte (ANSUR II) 1,5 cm oynuyor. Maske hataları da her karede bağımsızdı. Bu yüzden sonuçlar iki varsayımla veriliyor. "Sıkı" olanda kişiye özgü gövde şekli ve kareler boyunca süren maske hatası var; güvenilecek olan odur.
+
+**En iyi düzen:** önden 10 kare, yana dönerken 20 kare, yandan 10 kare; toplam yaklaşık 4 saniye. Kullanıcı ek bir şey yapmıyor.
+
+**Sonuç** (test kişileri, daha önce kullanılmamış çekimler, MAE, cm; iki poz / engine C). İki motor da aynı yöntemle yeniden eğitildi:
+
+| Küme | n | Göğüs | Bel | Kalça |
+|---|---:|---|---|---|
+| Sıkı, normal | 961 | 1,23 / 1,41 | 1,25 / 1,66 | 1,07 / 1,20 |
+| Sıkı, görülmemiş | 961 | 1,47 / 1,86 | 1,71 / 2,20 | 1,22 / 1,56 |
+| Sıkı, NHANES BMI 30+, normal | 414 | 0,66 / 0,88 | 1,33 / 2,03 | 0,83 / 1,28 |
+| Sıkı, NHANES BMI 30+, görülmemiş | 414 | 0,91 / 1,16 | 2,07 / 2,76 | 1,18 / 1,85 |
+| Eski varsayım, normal | 961 | 0,88 / 1,23 | 0,81 / 1,28 | 0,82 / 1,16 |
+| Eski varsayım, görülmemiş | 961 | 1,29 / 1,59 | 1,24 / 1,80 | 1,09 / 1,48 |
+
+§10'daki geçiş kuralı (en fazla 0,3 cm daha kötü) iki varsayımda da her ölçüde sağlanıyor.
+
+**Belde neyin ne kazandırdığı** (doğrulama kişileri, sıkı varsayım, cm):
+
+| Adım | Bel hatası |
+|---|---:|
+| §10'daki yöntem, tek kare | 2,37 |
+| Poz başına 10 karenin ortancası | 2,24 |
+| Bütün gövdenin genişlik profili, perspektif düzeltilmiş | 1,95 |
+| Yan görünüşün orta çizgisi (karın, göğüs, kalça çıkıntısı) | 1,83 |
+| Daha büyük ağ, dört ağın ortalaması | 1,79 |
+| Yana dönerken çekilen kareler | 1,55 |
+
+45 derecelik üçüncü poz beli yalnızca 0,13 cm iyileştirdi; dönüş kareleri bunun iki katını verdiği için gerek kalmadı.
+
+**Uygulamaya aktarırken iki şart:**
+- **Kareler hareket sensörüyle dik çevrilmeli.** Çevrilmeyince, telefon 2–5° yana yatıkken bel hatası 1,83 yerine 2,29 cm oldu; eski varsayımda da geçiş kuralı sağlanmadı (2,32'ye karşı 1,78). Bu düzeltme o sonuç görüldükten sonra eklendi, bu yüzden tablo yeni çekimlerle hesaplandı. Aynı düzeltme engine C'yi neredeyse hiç değiştirmiyor (bel 2,20 → 2,19).
+- **Eğitimde telefon biraz yanlış nişanlanmalı, kişi biraz eğik durmalı** (`TWOVIEW_AIM=2 SCAN_CROOKED=2`). Yoksa 2° nişan hatası göğse yaklaşık 0,3 cm ekliyor. Böyle eğitilince kayıp kalmıyor, görülmemiş koşullarda bel de 1,71'den 1,60'a iniyor.
+
+**Sınırlamalar:**
+- Kollar simüle edilmiyor. Yan pozda sarkan kol bel ya da göğüs kenarını örtebilir; en büyük belirsizlik bu.
+- Simülasyondaki erkek gövdelerinde göbek gerçektekinden yaklaşık 5 cm yukarıda. İki motor da bunu öğreniyor; gerçek kişilerde bel sistematik olarak kayabilir.
+- Engine C'ye bu fikirler (tam profil, eğim, lens) uygulanmadı; uygulanırsa o da iyileşebilir.
+- Nefes, kıyafet ve yanlış girilen boy ya da kilo simüle edilmiyor.
+- Test kişileri önceki turlarda da kullanıldı; yalnızca çekimleri yeni.
+- Yeni ağırlıklar uygulamaya aktarılmadı.
+
+**Çalıştırma:** §10'daki komutlar; ek ortam değişkenleri `TWOVIEW_PASSING=1`, sıkı varsayım için `SCAN_BODIES=varied SCAN_MASK=correlated SCAN_SHAPES=4 SCAN_REPEATS=3`, eski varsayım için `SCAN_REPEATS=12`, test çekimleri için `SCAN_SPLIT=test SCAN_SEED=4052`.
