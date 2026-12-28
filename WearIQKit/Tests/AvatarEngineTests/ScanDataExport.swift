@@ -19,6 +19,7 @@ import WearIQCore
 /// `SCAN_BODIES=varied` gives each body the individual shape its eight measurements leave
 /// open (`body`; `SCAN_SHAPES=n` for that many of them, each recorded `SCAN_REPEATS` times,
 /// the test subjects one), `SCAN_MASK=correlated` mask errors that last (`ScanSimulator.MaskNoise`),
+/// `SCAN_CROOKED=2` users leaning and phones rolled that many degrees (SD),
 /// `SCAN_SPLIT=test` or `train,val` only those subjects, and `SCAN_SEED=n` other recordings of the same people.
 ///
 /// `SCAN_DATA=path.csv swift test --scratch-path .build-opt -Xswiftc -O --filter ScanDataExport`
@@ -50,6 +51,8 @@ import WearIQCore
     static func wanted(_ split: String, env: [String: String]) -> Bool {
         env["SCAN_SPLIT"].map { $0.split(separator: ",").contains(Substring(split)) } ?? true
     }
+
+    static func crooked(_ env: [String: String]) -> Double { env["SCAN_CROOKED"].flatMap(Double.init) ?? 0 }
 
     /// How many bodies to build for a subject.
     static func shapes(_ split: String, env: [String: String]) -> Int {
@@ -155,7 +158,7 @@ import WearIQCore
                 var rng = Self.rng(id, shape: shape, env: env)
                 for rep in 0..<(split == "test" ? 1 : repeats) {
                     let rec = sim.record(heightCm: truth[0], rng: &rng, off: Set((env["SCAN_OFF"] ?? "").split(separator: ",").map(String.init)),
-                                         domain: domain, noise: noise)
+                                         domain: domain, noise: noise, crooked: Self.crooked(env))
                     guard rec.turn.isComplete else { continue }
                     let old = rec.turn.girths()
                     let angles = rec.turn.angles()
