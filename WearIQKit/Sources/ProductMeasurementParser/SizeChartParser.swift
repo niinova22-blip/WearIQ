@@ -217,14 +217,22 @@ public struct SizeChartParser: Sendable {
         }
     }
 
+    /// A table's size header. A struct, not a tuple: the optional tuple crashed the
+    /// optimising compiler on CI ("SIL verification failed").
+    private struct SizeHeader {
+        var labels: [String]
+        /// "eu", "us"… when the header names its system.
+        var system: String?
+        /// Whether measurements have followed it.
+        var hasData = false
+    }
+
     /// The text cut before each size header after the first. A line naming a garment just
     /// above a header titles its table.
     static func tableBlocks(_ text: String) -> [(title: String?, lines: [String])] {
         var blocks: [(title: String?, lines: [String])] = []
         var previous: String?
-        // The current header: how many sizes, their system ("eu") if it names one, and
-        // whether measurements have followed it.
-        var current: (labels: [String], system: String?, hasData: Bool)?
+        var current: SizeHeader?
         for line in text.split(whereSeparator: \.isNewline).map({ String($0) }) {
             let tokens = tokens(line)
             guard !tokens.isEmpty else { continue }
@@ -244,7 +252,7 @@ public struct SizeChartParser: Sendable {
             if let header {
                 if current == nil { blocks.removeAll() }
                 blocks.append((named, [line]))
-                current = (header, system, false)
+                current = SizeHeader(labels: header, system: system)
             } else {
                 if blocks.isEmpty { blocks.append((nil, [line])) } else { blocks[blocks.count - 1].lines.append(line) }
                 if dimension(for: fold(line)) != nil { current?.hasData = true }
